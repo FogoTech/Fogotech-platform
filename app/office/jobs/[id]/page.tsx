@@ -1,8 +1,12 @@
+import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { requireProfile } from "@/lib/auth";
 import { JobPhotos } from "@/components/JobPhotos";
 import { JobPhotoUploader } from "@/components/JobPhotoUploader";
 import { JobReports } from "@/components/ReportEditor";
+import { createInvoice } from "@/app/actions/invoices";
+import { STATUS_STYLE, invoiceStatus } from "@/lib/invoices";
+import { money } from "@/lib/money";
 import { Notice, PageHeader, StatusBadge } from "@/components/ui";
 import { JOB_STATUSES, JOB_TYPES, formatDateTime } from "@/lib/labels";
 import { isoToLondonLocal, londonLocalToIso } from "@/lib/time";
@@ -107,6 +111,7 @@ export default async function OfficeJob({ params, searchParams }: {
     supabase.from("job_expenses").select("*, engineer:profiles(full_name)").eq("job_id", id).order("created_at"),
     supabase.from("sites").select("id, name, postcode").eq("customer_id", job.customer_id).order("name"),
   ]);
+  const { data: jobInvoices } = await supabase.from("invoices").select("id, invoice_number, status, due_date, total, amount_paid").eq("job_id", id).order("created_at");
 
   const startDefault = sp.s ?? isoToLondonLocal(job.scheduled_start);
   const endDefault = sp.e ?? isoToLondonLocal(job.scheduled_end);
@@ -188,6 +193,23 @@ export default async function OfficeJob({ params, searchParams }: {
       <h2 className="mb-3 mt-8 text-lg font-semibold">Photos</h2>
       <JobPhotos jobId={job.id} />
       <div className="mt-3"><JobPhotoUploader jobId={job.id} userId={profile.id} stages={["in_progress", "completed", "request"]} /></div>
+
+      <h2 className="mb-3 mt-8 text-lg font-semibold">Invoices</h2>
+      <div className="space-y-2">
+        {(jobInvoices ?? []).map((i) => {
+          const st = STATUS_STYLE[invoiceStatus(i)];
+          return (
+            <Link key={i.id} href={`/office/invoices/${i.id}`} className="card flex items-center justify-between gap-2 text-sm hover:border-brand-green">
+              <span><span className="font-semibold">{i.invoice_number}</span> · {money(i.total)}</span>
+              <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${st.cls}`}>{st.label}</span>
+            </Link>
+          );
+        })}
+        <form action={createInvoice}>
+          <input type="hidden" name="job_id" value={job.id} />
+          <SubmitButton className={job.status === "completed" ? "btn-gold" : "btn-outline"} pendingText="Creating…">+ Create invoice</SubmitButton>
+        </form>
+      </div>
 
       <h2 className="mb-3 mt-8 text-lg font-semibold">Reports</h2>
       <JobReports jobId={job.id} />

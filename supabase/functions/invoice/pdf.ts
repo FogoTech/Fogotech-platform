@@ -1,0 +1,221 @@
+// Invoice PDF layout (FogoTech). Kept separate from the server code so it can be tested on its own.
+// The pdf-lib module is passed in, so the same code runs in Supabase and in local tests.
+
+// deno-lint-ignore-file no-explicit-any
+export type InvoiceInput = {
+  invoice: { invoice_number: string; issue_date: string | null; due_date: string | null; terms: string | null; bill_to: string | null;
+    reference: string | null; notes: string | null; total: number; amount_paid: number; status: string };
+  lines: { kind: string; description: string | null; quantity: number; unit_price: number; line_total: number }[];
+  site: { name: string | null; address_line1?: string | null; address_line2?: string | null; town?: string | null; postcode?: string | null } | null;
+  jobNumber: string | null;
+  customerName: string;
+  template: { account_name: string | null; account_number: string | null; sort_code: string | null; extra_details: string | null; message: string | null; notice: string | null } | null;
+  company: { address: string | null; phone: string | null; email: string | null };
+  logo: Uint8Array | null; // PNG or JPG
+};
+
+export const ukDate = (d: string | null) =>
+  d ? new Date(d + "T12:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }) : "";
+export const gbp = (n: number) => Number(n || 0).toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+export async function buildInvoicePdf(L: any, d: InvoiceInput): Promise<Uint8Array> {
+  const { PDFDocument, StandardFonts, rgb } = L;
+  const GREEN = rgb(0x3d / 255, 0x8a / 255, 0x2a / 255); // Tradify-style invoice green
+  const BRAND = rgb(0x29 / 255, 0x75 / 255, 0x42 / 255);
+  const INK = rgb(0.08, 0.1, 0.09);
+  const MUTE = rgb(0.37, 0.42, 0.39);
+  const TINT = rgb(0.914, 0.945, 0.902);
+  const RED = rgb(0.86, 0.2, 0.15);
+  const WHITE = rgb(1, 1, 1);
+
+  const pdf = await PDFDocument.create();
+  pdf.setTitle(`Invoice ${d.invoice.invoice_number}`);
+  pdf.setAuthor("FogoTech Ltd");
+  const font = await pdf.embedFont(StandardFonts.Helvetica);
+  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  const ok = new Set(font.getCharacterSet());
+  const clean = (s: unknown) => [...String(s ?? "").replace(/\r/g, "").replace(/\t/g, "  ")]
+    .map((ch) => (ch === "\n" || ok.has(ch.codePointAt(0)!) ? ch : "")).join("");
+
+  const W = 595.28, H = 841.89, M = 42, CW = W - 2 * M, BOTTOM = 52;
+  let page = pdf.addPage([W, H]);
+  let y = H - M;
+
+  const wrap = (text: string, f: any, size: number, width: number) => {
+    const out: string[] = [];
+    for (const para of clean(text).split("\n")) {
+      if (!para.trim()) { out.push(""); continue; }
+      let line = "";
+      for (const word of para.split(/ +/)) {
+        const t = line ? `${line} ${word}` : word;
+        if (f.widthOfTextAtSize(t, size) <= width) { line = t; continue; }
+        if (line) out.push(line);
+        let w = word;
+        while (f.widthOfTextAtSize(w, size) > width) {
+          let i = w.length;
+          while (i > 1 && f.widthOfTextAtSize(w.slice(0, i), size) > width) i--;
+          out.push(w.slice(0, i)); w = w.slice(i);
+        }
+        line = w;
+      }
+      out.push(line);
+    }
+    return out;
+  };
+  const text = (t: string, x: number, yy: number, size: number, f = font, color = INK) => page.drawText(clean(t), { x, y: yy, size, font: f, color });
+  const right = (t: string, xr: number, yy: number, size: number, f = font, color = INK) => {
+    const c = clean(t); page.drawText(c, { x: xr - f.widthOfTextAtSize(c, size), y: yy, size, font: f, color });
+  };
+
+  const addrLines = String(d.company.address ?? "").split(/\n+/).map((x) => x.trim()).filter(Boolean);
+
+  // ---- Letterhead ----
+  if (d.logo) {
+    try {
+      const img = d.logo[0] === 0x89 ? await pdf.embedPng(d.logo) : await pdf.embedJpg(d.logo);
+      const w = 150, h = (img.height * w) / img.width;
+      page.drawImage(img, { x: M, y: y - h, width: w, height: h });
+    } catch { /* logo optional */ }
+  }
+  let ry = y - 2;
+  for (const [i, l] of ["Fogotech Ltd", ...addrLines].entries()) { right(l, W - M, ry - 9, 9.5, i === 0 ? bold : font); ry -= 13; }
+  y = Math.min(y - 100, ry - 10);
+
+  // ---- Title ----
+  text("Invoice", M, y - 22, 22, bold);
+  right(d.invoice.invoice_number, W - M, y - 22, 22, bold);
+  y -= 36;
+  page.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 1.2, color: GREEN });
+
+  // ---- Details box ----
+  const pad = 14, size = 9.5, lh = 13;
+  const c1x = M + pad, c1w = 136;
+  const c2l = M + 160, c2v = M + 228, c2w = 110;
+  const c3l = M + 345, c3v = M + 415;
+  const col1 = wrap(d.invoice.bill_to || d.customerName, font, size, c1w);
+  const siteAddr = d.site ? [d.site.address_line1, d.site.address_line2, d.site.town, d.site.postcode].filter(Boolean).join("\n") : "";
+  const col2: [string, string[]][] = ([
+    ["Site", d.site?.name ?? ""], ["Job Number", d.jobNumber ?? ""], ["Job Address", siteAddr], ["Reference", d.invoice.reference ?? ""],
+  ] as [string, string][]).filter(([, v]) => v).map(([k, v]) => [k, wrap(v, font, size, c2w)]);
+  const col3: [string, string[]][] = [
+    ["Invoice Date", [ukDate(d.invoice.issue_date)]],
+    ["Due Date", [d.invoice.terms === "receipt" || !d.invoice.terms ? ukDate(d.invoice.due_date ?? d.invoice.issue_date) : ukDate(d.invoice.due_date)]],
+  ];
+  const colH = (rows: [string, string[]][]) => rows.reduce((a, [, v]) => a + v.length * lh, 0);
+  const boxH = Math.max(col1.length * lh, colH(col2), colH(col3)) + pad * 2 - 2;
+  page.drawRectangle({ x: M, y: y - boxH, width: CW, height: boxH, color: TINT });
+  let by = y - pad - size + 1;
+  for (const l of col1) { text(l, c1x, by, size); by -= lh; }
+  const drawCol = (rows: [string, string[]][], lx: number, vx: number) => {
+    let yy = y - pad - size + 1;
+    for (const [k, v] of rows) { text(k, lx, yy, size, bold); for (const l of v) { text(l, vx, yy, size); yy -= lh; } }
+  };
+  drawCol(col2, c2l, c2v); drawCol(col3, c3l, c3v);
+  y -= boxH + 18;
+
+  // ---- Lines table ----
+  const xDesc = M + pad, rAmt = W - M - pad, rUnit = W - M - 110, rQty = W - M - 182;
+  const descW = rQty - 40 - xDesc;
+  const tableHeader = () => {
+    page.drawRectangle({ x: M, y: y - 26, width: CW, height: 26, color: GREEN });
+    const ty = y - 16.5;
+    text("Description", xDesc, ty, 8.5, bold, WHITE);
+    right("Quantity", rQty, ty, 8.5, bold, WHITE);
+    right("Unit Price", rUnit, ty, 8.5, bold, WHITE);
+    right("Amount", rAmt, ty, 8.5, bold, WHITE);
+    y -= 26;
+  };
+  const newPage = () => { page = pdf.addPage([W, H]); y = H - M; };
+  tableHeader();
+  for (const ln of d.lines) {
+    const isHead = ln.kind === "heading";
+    const desc = wrap(ln.description ?? "", isHead ? bold : font, size, descW);
+    const rowH = desc.length * lh + 14;
+    if (y - rowH < BOTTOM) { newPage(); tableHeader(); }
+    let ty = y - 8 - size;
+    for (const [i, l] of desc.entries()) {
+      text(l, xDesc, ty, size, isHead ? bold : font);
+      if (i === 0 && !isHead) {
+        right(String(Number(ln.quantity)), rQty, ty, size);
+        right(gbp(ln.unit_price), rUnit, ty, size);
+        right(gbp(ln.line_total), rAmt, ty, size);
+      }
+      ty -= lh;
+    }
+    y -= rowH;
+    page.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 0.6, color: GREEN });
+  }
+
+  // ---- Totals ----
+  const paid = Number(d.invoice.amount_paid) || 0;
+  const total = Number(d.invoice.total) || 0;
+  const tx = M + CW / 2, labelR = W - M - 110;
+  const needTotals = paid > 0 ? 130 : 90;
+  if (y - needTotals < BOTTOM) newPage();
+  y -= 26;
+  right("Subtotal", labelR, y, size); right(gbp(total), rAmt, y, size);
+  y -= 22;
+  if (paid > 0) {
+    page.drawLine({ start: { x: tx, y: y + 6 }, end: { x: W - M, y: y + 6 }, thickness: 0.6, color: MUTE });
+    y -= 16;
+    right("Total GBP", labelR, y, size, bold); right(gbp(total), rAmt, y, size, bold);
+    y -= 18;
+    right("Less Amount Paid", labelR, y, size); right(gbp(paid), rAmt, y, size);
+    y -= 12;
+  }
+  page.drawRectangle({ x: tx, y: y - 32, width: W - M - tx, height: 32, color: GREEN });
+  right(paid > 0 ? "Amount Due" : "Total GBP", labelR, y - 21, 14, bold, WHITE);
+  right(gbp(total - paid), rAmt, y - 21, 14, bold, WHITE);
+  y -= 32 + 26;
+
+  // ---- Notes and payment details ----
+  const leftW = CW - 2 * pad;
+  const block: { t: string; f: any; s: number; c: any; gap?: number }[] = [];
+  if (d.invoice.notes) { for (const l of wrap(d.invoice.notes, font, 10, leftW)) block.push({ t: l, f: font, s: 10, c: INK }); block.push({ t: "", f: font, s: 6, c: INK }); }
+  const t = d.template;
+  if (t?.notice) { for (const l of wrap(t.notice, font, 14, leftW)) block.push({ t: l, f: font, s: 14, c: RED, gap: 20 }); block.push({ t: "", f: font, s: 10, c: INK }); }
+  if (t?.message) for (const l of wrap(t.message, font, size, leftW)) block.push({ t: l, f: font, s: size, c: INK });
+  if (t && (t.account_number || t.sort_code || t.account_name)) {
+    block.push({ t: "BACS payments to:", f: font, s: size, c: INK });
+    if (t.account_name) block.push({ t: t.account_name, f: font, s: size, c: INK });
+    if (t.account_number) block.push({ t: `Account number: ${t.account_number}`, f: font, s: size, c: INK });
+    if (t.sort_code) block.push({ t: `Sort code: ${t.sort_code}`, f: font, s: size, c: INK });
+  }
+  if (t?.extra_details) for (const l of wrap(t.extra_details, font, size, leftW)) block.push({ t: l, f: font, s: size, c: INK });
+  for (const b of block) {
+    const g = b.gap ?? (b.s + 4);
+    if (y - g < BOTTOM) newPage();
+    if (b.t) text(b.t, xDesc, y - b.s, b.s, b.f, b.c);
+    y -= g;
+  }
+
+  // ---- Payment advice slip ----
+  const custLines = wrap(d.customerName, font, size, W - M - pad - (M + CW / 2 + 90));
+  const slipH = Math.max((addrLines.length + 2) * lh, (custLines.length + 4) * lh) + 30;
+  y -= 40;
+  if (y - slipH < BOTTOM) { newPage(); }
+  page.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 1.2, color: GREEN });
+  let sy = y - 14 - size + 2;
+  text("Payment Advice", xDesc + 6, sy, size, bold);
+  for (const l of ["Fogotech Ltd", ...addrLines]) { sy -= lh; text(l, xDesc + 6, sy, size); }
+  const sl = M + CW / 2 + 10, sv = sl + 80;
+  let vy = y - 14 - size + 2;
+  const row = (k: string, v: string[]) => { text(k, sl, vy, size, bold); for (const l of v) { text(l, sv, vy, size); vy -= lh; } };
+  row("Customer", custLines);
+  row("Invoice No", [d.invoice.invoice_number]);
+  row("Amount Due", [gbp(total - paid)]);
+  row("Due Date", [d.invoice.terms === "receipt" || !d.invoice.terms ? "On receipt" : ukDate(d.invoice.due_date)]);
+  text("Amount Enclosed", sl, vy, size, bold);
+  page.drawLine({ start: { x: sl + bold.widthOfTextAtSize("Amount Enclosed", size) + 8, y: vy - 4 }, end: { x: W - M, y: vy - 4 }, thickness: 0.6, color: GREEN });
+
+  // ---- Footer ----
+  const pages = pdf.getPages();
+  const legal = "Fogotech Ltd  |  Registered in England and Wales, company no. 17198313";
+  pages.forEach((p: any, i: number) => {
+    p.drawText(`${i + 1} / ${pages.length}`, { x: M + pad, y: 26, size: 8, font: bold, color: INK });
+    const lw = font.widthOfTextAtSize(legal, 7.5);
+    p.drawText(legal, { x: W - M - lw, y: 26, size: 7.5, font, color: MUTE });
+  });
+  void BRAND;
+  return await pdf.save();
+}
