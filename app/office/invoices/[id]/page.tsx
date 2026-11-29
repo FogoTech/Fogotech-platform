@@ -144,9 +144,10 @@ export default async function InvoicePage({ params, searchParams }: {
         </form>
       )}
 
-      {view !== "void" && view !== "draft" && (
+      {view !== "void" && (
         <div className="card mt-4">
-          <div className="mb-2 font-semibold">Payments</div>
+          <div className="font-semibold">Payments &amp; deposits</div>
+          <p className="mb-2 text-xs text-brand-mute">Record a deposit before sending, or payments as they come in. They show on the invoice as &quot;Less Amount Paid&quot; with the amount due. Save the invoice first if you&apos;ve changed the lines.</p>
           {(payments ?? []).length > 0 && (
             <ul className="mb-3 divide-y divide-brand-line text-sm">
               {(payments ?? []).map((p) => (
@@ -160,19 +161,19 @@ export default async function InvoicePage({ params, searchParams }: {
               ))}
             </ul>
           )}
-          {due > 0 && (
+          {(due > 0 || Number(inv.total) === 0) && (
             <form action={recordPayment} className="grid gap-2 md:grid-cols-5">
               <input type="hidden" name="id" value={id} />
-              <input className="input" name="amount" inputMode="decimal" defaultValue={due.toFixed(2)} aria-label="Amount" />
+              <input className="input" name="amount" inputMode="decimal" defaultValue={due > 0 ? due.toFixed(2) : ""} placeholder="Amount £" aria-label="Amount" />
               <input className="input" type="date" name="paid_on" defaultValue={todayLondon()} aria-label="Date paid" />
               <select className="input" name="method" defaultValue="Bank transfer">
-                <option>Bank transfer</option><option>Cash</option><option>Card</option><option>Cheque</option><option>Other</option>
+                <option>Bank transfer</option><option>Deposit</option><option>Cash</option><option>Card</option><option>Cheque</option><option>Other</option>
               </select>
               <input className="input" name="note" placeholder="Note (optional)" />
               <SubmitButton className="btn-primary" pendingText="Saving…">Record payment</SubmitButton>
             </form>
           )}
-          {due <= 0 && <p className="text-sm font-semibold text-brand-green">Paid in full.</p>}
+          {due <= 0 && Number(inv.total) > 0 && <p className="text-sm font-semibold text-brand-green">Paid in full.</p>}
         </div>
       )}
 

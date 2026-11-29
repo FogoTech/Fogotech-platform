@@ -7,10 +7,64 @@ export type PriceItem = { d: string; p: number };
 
 const gbp = (n: number) => n.toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+/** Description box with type-ahead search of the price list, plus a ▾ button to browse it all. */
+function ItemPicker({ value, onChange, onPick, priceList }: {
+  value: string; onChange: (v: string) => void; onPick: (item: PriceItem) => void; priceList: PriceItem[];
+}) {
+  const [open, setOpen] = useState(false);
+  const [browse, setBrowse] = useState(false);
+  const [hi, setHi] = useState(0);
+  const q = value.trim().toLowerCase();
+  const matches = useMemo(() => {
+    if (browse && !q) return priceList.slice(0, 300);
+    if (!q) return [];
+    const words = q.split(/\s+/);
+    return priceList
+      .filter((x) => { const d = x.d.toLowerCase(); return words.every((w) => d.includes(w)); })
+      .sort((a, b) => Number(!a.d.toLowerCase().startsWith(q)) - Number(!b.d.toLowerCase().startsWith(q)) || a.d.localeCompare(b.d))
+      .slice(0, 50);
+  }, [q, browse, priceList]);
+  const show = open && matches.length > 0;
+  const pick = (x: PriceItem) => { onPick(x); setOpen(false); setBrowse(false); };
+
+  return (
+    <div className="relative col-span-12 md:col-span-6">
+      <div className="flex gap-1">
+        <textarea className="input min-h-11 flex-1" rows={Math.min(4, Math.max(1, value.split("\n").length))}
+          value={value} placeholder="Start typing to search items, or type your own"
+          onChange={(e) => { onChange(e.target.value); setOpen(true); setBrowse(false); setHi(0); }}
+          onFocus={() => setOpen(true)}
+          onBlur={() => setTimeout(() => { setOpen(false); setBrowse(false); }, 150)}
+          onKeyDown={(e) => {
+            if (!show) return;
+            if (e.key === "ArrowDown") { e.preventDefault(); setHi((h) => Math.min(h + 1, matches.length - 1)); }
+            else if (e.key === "ArrowUp") { e.preventDefault(); setHi((h) => Math.max(h - 1, 0)); }
+            else if (e.key === "Enter") { e.preventDefault(); pick(matches[hi]); }
+            else if (e.key === "Escape") setOpen(false);
+          }} />
+        <button type="button" className="btn-outline px-3" aria-label="Show all items"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => { setBrowse((b) => !b || !open); setOpen(true); setHi(0); }}>▾</button>
+      </div>
+      {show && (
+        <ul className="absolute z-20 mt-1 max-h-72 w-full overflow-auto rounded-lg border border-brand-line bg-white shadow-lg">
+          {matches.map((x, i) => (
+            <li key={i}>
+              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => pick(x)}
+                className={`flex w-full items-start justify-between gap-3 px-3 py-2 text-left text-sm ${i === hi ? "bg-brand-bg" : "hover:bg-brand-bg"}`}>
+                <span>{x.d}</span><span className="shrink-0 font-semibold">£{gbp(x.p)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 /** Editable invoice lines. Saves as JSON in a hidden field called lines_json. */
 export function InvoiceLines({ initial, priceList, amountPaid = 0 }: { initial: Line[]; priceList: PriceItem[]; amountPaid?: number }) {
   const [lines, setLines] = useState<Line[]>(initial.length ? initial : [{ kind: "item", description: "", quantity: "1", unit_price: "" }]);
-  const prices = useMemo(() => new Map(priceList.map((x) => [x.d.toLowerCase(), x.p])), [priceList]);
 
   const set = (i: number, patch: Partial<Line>) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   const move = (i: number, by: number) => setLines((ls) => {
@@ -23,7 +77,6 @@ export function InvoiceLines({ initial, priceList, amountPaid = 0 }: { initial: 
   return (
     <div>
       <input type="hidden" name="lines_json" value={JSON.stringify(lines)} />
-      <datalist id="price-list">{priceList.map((x, i) => <option key={i} value={x.d}>£{gbp(x.p)}</option>)}</datalist>
 
       <div className="space-y-2">
         {lines.map((l, i) => (
@@ -33,22 +86,15 @@ export function InvoiceLines({ initial, priceList, amountPaid = 0 }: { initial: 
                 onChange={(e) => set(i, { description: e.target.value })} />
             ) : (
               <div className="grid grid-cols-12 gap-2">
-                <textarea className="input col-span-12 min-h-11 md:col-span-6" rows={Math.min(4, Math.max(1, l.description.split("\n").length))}
-                  value={l.description} placeholder="Description (a new line shows as a second line on the invoice)"
-                  onChange={(e) => set(i, { description: e.target.value })} />
+                <ItemPicker value={l.description} priceList={priceList}
+                  onChange={(v) => set(i, { description: v })}
+                  onPick={(x) => set(i, { description: x.d, unit_price: String(x.p) })} />
                 <input className="input col-span-3 md:col-span-1" inputMode="decimal" value={l.quantity} aria-label="Quantity"
                   onChange={(e) => set(i, { quantity: e.target.value })} />
                 <input className="input col-span-4 md:col-span-2" inputMode="decimal" value={l.unit_price} placeholder="Unit £" aria-label="Unit price"
                   onChange={(e) => set(i, { unit_price: e.target.value })} />
                 <div className="col-span-5 self-center text-right text-sm font-semibold md:col-span-3">£{gbp(amount(l))}</div>
               </div>
-            )}
-            {l.kind === "item" && (
-              <input className="input mt-2 text-sm" list="price-list" placeholder="🔎 Pick from the price list (fills description and price)"
-                onChange={(e) => {
-                  const p = prices.get(e.target.value.trim().toLowerCase());
-                  if (p !== undefined) { set(i, { description: e.target.value, unit_price: String(p) }); e.target.value = ""; }
-                }} />
             )}
             <div className="mt-1 flex justify-end gap-3 text-xs">
               <button type="button" className="text-brand-mute hover:text-brand-green" onClick={() => move(i, -1)}>↑ Up</button>
