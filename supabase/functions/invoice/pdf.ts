@@ -135,7 +135,8 @@ export async function buildInvoicePdf(L: any, d: InvoiceInput): Promise<Uint8Arr
   const newPage = () => { page = pdf.addPage([W, H]); y = H - M; };
   tableHeader();
   const sections = !!d.sectionSubtotals;
-  let secTotal = 0, secItems = 0, inSection = false;
+  // Once there's any heading, lines above the first heading get a subtotal too
+  let secTotal = 0, secItems = 0, inSection = sections && d.lines.some((l) => l.kind === "heading");
   const sectionSubtotal = () => {
     if (!sections || !inSection || !secItems) { secTotal = 0; secItems = 0; return; }
     if (y - 24 < BOTTOM) { newPage(); tableHeader(); }

@@ -102,9 +102,10 @@ export function InvoiceLines({ initial, priceList, amountPaid = 0, sectionsHint 
   // Subtotal of the section each line belongs to, shown after the last line of a section
   const sectionEnds = new Map<number, number>();
   {
-    let run = 0, started = false, last = -1;
+    // Once there's any section heading, lines above the first heading count as a section too
+    let run = 0, started = lines.some((l) => l.kind === "heading"), last = -1;
     lines.forEach((l, i) => {
-      if (l.kind === "heading") { if (started && last >= 0) sectionEnds.set(last, run); run = 0; started = true; }
+      if (l.kind === "heading") { if (started && last >= 0 && lines[last].kind !== "heading") sectionEnds.set(last, run); run = 0; started = true; }
       run += amount(l); last = i;
     });
     if (started && last >= 0) sectionEnds.set(last, run);
