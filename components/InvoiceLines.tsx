@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 
-export type Line = { kind: "item" | "heading"; description: string; quantity: string; unit_price: string };
+export type Line = { kind: "item" | "heading" | "text"; description: string; quantity: string; unit_price: string };
 export type PriceItem = { d: string; p: number };
 
 const gbp = (n: number) => n.toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -62,8 +62,10 @@ function ItemPicker({ value, onChange, onPick, priceList }: {
   );
 }
 
-/** Editable invoice lines. Saves as JSON in a hidden field called lines_json. */
-export function InvoiceLines({ initial, priceList, amountPaid = 0 }: { initial: Line[]; priceList: PriceItem[]; amountPaid?: number }) {
+/** Editable invoice/estimate lines. Saves as JSON in a hidden field called lines_json. */
+export function InvoiceLines({ initial, priceList, amountPaid = 0, sectionsHint = false }: {
+  initial: Line[]; priceList: PriceItem[]; amountPaid?: number; sectionsHint?: boolean;
+}) {
   const [lines, setLines] = useState<Line[]>(initial.length ? initial : [{ kind: "item", description: "", quantity: "1", unit_price: "" }]);
 
   const set = (i: number, patch: Partial<Line>) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
@@ -73,6 +75,16 @@ export function InvoiceLines({ initial, priceList, amountPaid = 0 }: { initial: 
   });
   const amount = (l: Line) => (l.kind === "item" ? Math.round((Number(l.quantity) || 0) * (Number(l.unit_price) || 0) * 100) / 100 : 0);
   const subtotal = lines.reduce((a, l) => a + amount(l), 0);
+  // Subtotal of the section each line belongs to, shown after the last line of a section
+  const sectionEnds = new Map<number, number>();
+  {
+    let run = 0, started = false, last = -1;
+    lines.forEach((l, i) => {
+      if (l.kind === "heading") { if (started && last >= 0) sectionEnds.set(last, run); run = 0; started = true; }
+      run += amount(l); last = i;
+    });
+    if (started && last >= 0) sectionEnds.set(last, run);
+  }
 
   return (
     <div>
@@ -80,10 +92,13 @@ export function InvoiceLines({ initial, priceList, amountPaid = 0 }: { initial: 
 
       <div className="space-y-2">
         {lines.map((l, i) => (
-          <div key={i} className={`rounded-lg border p-2 ${l.kind === "heading" ? "border-brand-gold bg-brand-gold-light/40" : "border-brand-line bg-white"}`}>
+          <div key={i} className={`rounded-lg border p-2 ${l.kind === "heading" ? "mt-4 border-brand-gold bg-brand-gold-light/40" : l.kind === "text" ? "border-dashed border-brand-line bg-brand-bg" : "border-brand-line bg-white"}`}>
             {l.kind === "heading" ? (
-              <input className="input font-semibold" value={l.description} placeholder="Section heading, e.g. ADDITIONALS or Second fix"
+              <input className="input font-semibold" value={l.description} placeholder="Section heading, e.g. First fix, CCTV or ADDITIONALS"
                 onChange={(e) => set(i, { description: e.target.value })} />
+            ) : l.kind === "text" ? (
+              <textarea className="input min-h-11" rows={Math.min(4, Math.max(1, l.description.split("\n").length))} value={l.description}
+                placeholder="Note line (no price), e.g. Move kiosks to marquee pole" onChange={(e) => set(i, { description: e.target.value })} />
             ) : (
               <div className="grid grid-cols-12 gap-2">
                 <ItemPicker value={l.description} priceList={priceList}
@@ -96,7 +111,8 @@ export function InvoiceLines({ initial, priceList, amountPaid = 0 }: { initial: 
                 <div className="col-span-5 self-center text-right text-sm font-semibold md:col-span-3">£{gbp(amount(l))}</div>
               </div>
             )}
-            <div className="mt-1 flex justify-end gap-3 text-xs">
+            <div className="mt-1 flex items-center justify-end gap-3 text-xs">
+              {sectionEnds.has(i) && <span className="mr-auto font-semibold">Section subtotal £{gbp(sectionEnds.get(i)!)}</span>}
               <button type="button" className="text-brand-mute hover:text-brand-green" onClick={() => move(i, -1)}>↑ Up</button>
               <button type="button" className="text-brand-mute hover:text-brand-green" onClick={() => move(i, 1)}>↓ Down</button>
               <button type="button" className="text-red-700" onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))}>Remove</button>
@@ -107,7 +123,8 @@ export function InvoiceLines({ initial, priceList, amountPaid = 0 }: { initial: 
 
       <div className="mt-3 flex flex-wrap gap-2">
         <button type="button" className="btn-outline" onClick={() => setLines((ls) => [...ls, { kind: "item", description: "", quantity: "1", unit_price: "" }])}>+ Add line</button>
-        <button type="button" className="btn-outline" onClick={() => setLines((ls) => [...ls, { kind: "heading", description: "", quantity: "", unit_price: "" }])}>+ Add heading</button>
+        <button type="button" className="btn-outline" onClick={() => setLines((ls) => [...ls, { kind: "heading", description: "", quantity: "", unit_price: "" }])}>+ Add {sectionsHint ? "section" : "heading"}</button>
+        <button type="button" className="btn-outline" onClick={() => setLines((ls) => [...ls, { kind: "text", description: "", quantity: "", unit_price: "" }])}>+ Add note line</button>
       </div>
 
       <div className="mt-4 ml-auto max-w-xs space-y-1 text-sm">

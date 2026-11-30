@@ -3,6 +3,9 @@
 
 // deno-lint-ignore-file no-explicit-any
 export type InvoiceInput = {
+  kind?: "invoice" | "estimate";
+  sectionSubtotals?: boolean;
+  estimate?: { validDays: number; terms: string | null };
   invoice: { invoice_number: string; issue_date: string | null; due_date: string | null; terms: string | null; bill_to: string | null;
     reference: string | null; notes: string | null; total: number; amount_paid: number; status: string };
   lines: { kind: string; description: string | null; quantity: number; unit_price: number; line_total: number }[];
@@ -29,7 +32,8 @@ export async function buildInvoicePdf(L: any, d: InvoiceInput): Promise<Uint8Arr
   const WHITE = rgb(1, 1, 1);
 
   const pdf = await PDFDocument.create();
-  pdf.setTitle(`Invoice ${d.invoice.invoice_number}`);
+  const isEst = d.kind === "estimate";
+  pdf.setTitle(`${isEst ? "Estimate" : "Invoice"} ${d.invoice.invoice_number}`);
   pdf.setAuthor("FogoTech Ltd");
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
@@ -82,7 +86,7 @@ export async function buildInvoicePdf(L: any, d: InvoiceInput): Promise<Uint8Arr
   y = Math.min(y - 100, ry - 10);
 
   // ---- Title ----
-  text("Invoice", M, y - 22, 22, bold);
+  text(isEst ? "Estimate" : "Invoice", M, y - 22, 22, bold);
   right(d.invoice.invoice_number, W - M, y - 22, 22, bold);
   y -= 36;
   page.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 1.2, color: GREEN });
@@ -97,7 +101,10 @@ export async function buildInvoicePdf(L: any, d: InvoiceInput): Promise<Uint8Arr
   const col2: [string, string[]][] = ([
     ["Site", d.site?.name ?? ""], ["Job Number", d.jobNumber ?? ""], ["Job Address", siteAddr], ["Reference", d.invoice.reference ?? ""],
   ] as [string, string][]).filter(([, v]) => v).map(([k, v]) => [k, wrap(v, font, size, c2w)]);
-  const col3: [string, string[]][] = [
+  const col3: [string, string[]][] = isEst ? [
+    ["Date", [ukDate(d.invoice.issue_date)]],
+    ["Expiry Date", [ukDate(d.invoice.due_date)]],
+  ] : [
     ["Invoice Date", [ukDate(d.invoice.issue_date)]],
     ["Due Date", [d.invoice.terms === "receipt" || !d.invoice.terms ? ukDate(d.invoice.due_date ?? d.invoice.issue_date) : ukDate(d.invoice.due_date)]],
   ];
@@ -127,15 +134,27 @@ export async function buildInvoicePdf(L: any, d: InvoiceInput): Promise<Uint8Arr
   };
   const newPage = () => { page = pdf.addPage([W, H]); y = H - M; };
   tableHeader();
+  const sections = !!d.sectionSubtotals;
+  let secTotal = 0, secItems = 0, inSection = false;
+  const sectionSubtotal = () => {
+    if (!sections || !inSection || !secItems) { secTotal = 0; secItems = 0; return; }
+    if (y - 24 < BOTTOM) { newPage(); tableHeader(); }
+    right("Subtotal", rUnit, y - 15, size, bold); right(gbp(secTotal), rAmt, y - 15, size, bold);
+    y -= 24;
+    page.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 0.8, color: GREEN });
+    secTotal = 0; secItems = 0;
+  };
   for (const ln of d.lines) {
-    const isHead = ln.kind === "heading";
-    const desc = wrap(ln.description ?? "", isHead ? bold : font, size, descW);
-    const rowH = desc.length * lh + 14;
-    if (y - rowH < BOTTOM) { newPage(); tableHeader(); }
-    let ty = y - 8 - size;
+    const isHead = ln.kind === "heading", isText = ln.kind === "text";
+    if (isHead) { sectionSubtotal(); inSection = true; }
+    const desc = wrap(ln.description ?? "", isHead ? bold : font, size, isText || isHead ? CW - 2 * pad : descW);
+    const rowH = desc.length * lh + (sections ? (isHead ? 12 : 8) : 14);
+    // keep a heading together with the line after it
+    if (y - rowH - (isHead ? 40 : 0) < BOTTOM) { newPage(); tableHeader(); }
+    let ty = y - (sections ? 6 : 8) - size;
     for (const [i, l] of desc.entries()) {
       text(l, xDesc, ty, size, isHead ? bold : font);
-      if (i === 0 && !isHead) {
+      if (i === 0 && !isHead && !isText) {
         right(String(Number(ln.quantity)), rQty, ty, size);
         right(gbp(ln.unit_price), rUnit, ty, size);
         right(gbp(ln.line_total), rAmt, ty, size);
@@ -143,8 +162,11 @@ export async function buildInvoicePdf(L: any, d: InvoiceInput): Promise<Uint8Arr
       ty -= lh;
     }
     y -= rowH;
-    page.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 0.6, color: GREEN });
+    if (!isHead && !isText) { secTotal += Number(ln.line_total) || 0; secItems++; }
+    if (!sections) page.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 0.6, color: GREEN });
   }
+  sectionSubtotal();
+  if (sections && !inSection) page.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 0.8, color: GREEN });
 
   // ---- Totals ----
   const paid = Number(d.invoice.amount_paid) || 0;
@@ -167,6 +189,19 @@ export async function buildInvoicePdf(L: any, d: InvoiceInput): Promise<Uint8Arr
   right(paid > 0 ? "Amount Due" : "Total GBP", labelR, y - 21, 14, bold, WHITE);
   right(gbp(total - paid), rAmt, y - 21, 14, bold, WHITE);
   y -= 32 + 26;
+
+  if (isEst) {
+    const leftW = CW - 2 * pad;
+    const est = [`Quote Valid For ${d.estimate?.validDays ?? 30} Days`, ...(d.invoice.notes ? ["", d.invoice.notes] : []), ...(d.estimate?.terms ? [d.estimate.terms] : [])];
+    for (const para of est) {
+      for (const l of wrap(para, font, size, leftW)) {
+        if (y - lh < BOTTOM) newPage();
+        if (l) text(l, xDesc, y - size, size);
+        y -= lh;
+      }
+    }
+    return await finish();
+  }
 
   // ---- Notes and payment details ----
   const leftW = CW - 2 * pad;
@@ -208,6 +243,9 @@ export async function buildInvoicePdf(L: any, d: InvoiceInput): Promise<Uint8Arr
   text("Amount Enclosed", sl, vy, size, bold);
   page.drawLine({ start: { x: sl + bold.widthOfTextAtSize("Amount Enclosed", size) + 8, y: vy - 4 }, end: { x: W - M, y: vy - 4 }, thickness: 0.6, color: GREEN });
 
+  return await finish();
+
+  async function finish() {
   // ---- Footer ----
   const pages = pdf.getPages();
   const legal = "Fogotech Ltd  |  Registered in England and Wales, company no. 17198313";
@@ -218,4 +256,5 @@ export async function buildInvoicePdf(L: any, d: InvoiceInput): Promise<Uint8Arr
   });
   void BRAND;
   return await pdf.save();
+  }
 }

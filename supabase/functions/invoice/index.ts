@@ -1,4 +1,4 @@
-// Invoice PDF, sending and reminders. Office staff only (checked below); the service key does the rest.
+// Invoice and estimate PDFs, sending and invoice reminders. Office staff only (checked below); the service key does the rest.
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import * as PDFLib from "npm:pdf-lib@1.17.1";
 import { buildInvoicePdf, gbp, ukDate } from "./pdf.ts";
@@ -32,16 +32,77 @@ const wrapEmail = (body: string) => `<div style="font-family:Arial,sans-serif;ma
   <img src="https://www.fogotech.co.uk/brand/email-header.png" width="560" alt="FogoTech" style="display:block;width:100%;max-width:560px;height:auto;border:0">
   <div style="padding:20px 24px;border:1px solid #e4e2d6;border-top:0">${body}</div></div>`;
 
+const logoBytes = async () => {
+  const r = await fetch("https://www.fogotech.co.uk/brand/email-signature.png").catch(() => null);
+  return r && r.ok ? new Uint8Array(await r.arrayBuffer()) : null;
+};
+
+async function sendEmail(to: string[], cc: string, subject: string, html: string, filename: string, bytes: Uint8Array) {
+  const res = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${RESEND_API_KEY}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ from: `FogoTech <${cc}>`, to, bcc: [cc], reply_to: cc, subject, html, attachments: [{ filename, content: b64(bytes) }] }),
+  });
+  if (!res.ok) throw new Error(`Email failed (${res.status}): ${await res.text()}`);
+}
+
+/** Estimate PDF (and email when action = "send"). */
+async function estimate(id: string, action: string, to: unknown, greeting: unknown, message: unknown, userId: string) {
+  const { data: q } = await admin.from("quotes")
+    .select("*, customers(name, email), sites(name, address_line1, address_line2, town, postcode)").eq("id", id).maybeSingle();
+  if (!q) return new Response("Estimate not found", { status: 404 });
+  const [{ data: lines }, { data: settings }, logo] = await Promise.all([
+    admin.from("quote_lines").select("kind, description, quantity, unit_price, line_total").eq("quote_id", id).order("sort_order"),
+    admin.from("company_settings").select("*").maybeSingle(),
+    logoBytes(),
+  ]);
+  // deno-lint-ignore no-explicit-any
+  const x = q as any;
+  const bytes = await buildInvoicePdf(PDFLib, {
+    kind: "estimate", sectionSubtotals: !!q.show_section_subtotals,
+    estimate: { validDays: q.valid_days ?? 30, terms: q.terms ?? settings?.estimate_terms ?? null },
+    invoice: { invoice_number: q.quote_number, issue_date: q.issue_date, due_date: q.valid_until, terms: null, bill_to: q.bill_to,
+      reference: q.reference, notes: q.notes, total: Number(q.total), amount_paid: 0, status: q.status },
+    lines: (lines ?? []).map((l) => ({ ...l, quantity: Number(l.quantity), unit_price: Number(l.unit_price), line_total: Number(l.line_total) })),
+    site: x.sites, jobNumber: null, customerName: x.customers?.name ?? "", template: null,
+    company: { address: settings?.address ?? null, phone: settings?.phone ?? null, email: settings?.email ?? null }, logo,
+  });
+  const path = `estimates/${id}/${q.quote_number}.pdf`;
+  const up = await admin.storage.from("invoices").upload(path, bytes, { contentType: "application/pdf", upsert: true });
+  if (up.error) throw up.error;
+  await admin.from("quotes").update({ pdf_path: path }).eq("id", id);
+  if (action !== "send") return Response.json({ ok: true, path });
+
+  const recipients = String(to ?? "").split(/[;,\s]+/).map((s) => s.trim()).filter((s) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s));
+  if (!recipients.length) return new Response("Please enter a valid email address", { status: 400 });
+  if (!RESEND_API_KEY) return new Response("Email isn't set up", { status: 500 });
+  const officeEmail = settings?.email ?? "office@fogotech.co.uk";
+  const extra = String(message ?? "").trim() ? `<p style="white-space:pre-wrap">${esc(String(message).trim())}</p>` : "";
+  const html = wrapEmail(`<p>${esc(String(greeting ?? "").trim() || "Hi,")}</p>
+    <p>Thank you for your enquiry. Please find attached our estimate <strong>${esc(q.quote_number)}</strong>${q.reference ? ` for ${esc(q.reference)}` : ""},
+    totalling <strong>&pound;${gbp(Number(q.total))}</strong>.</p>${extra}
+    <p>This estimate is valid until ${esc(ukDate(q.valid_until))}. To go ahead, simply reply to this email and we&#39;ll be in touch to arrange a convenient date.</p>
+    <p>If you have any questions, please don&#39;t hesitate to get in touch.</p>
+    <p>Kind regards,</p>${signature(settings)}`);
+  await sendEmail(recipients, officeEmail, `Estimate ${q.quote_number} from FogoTech Ltd${q.reference ? ` \u2013 ${q.reference}` : ""}`, html, `${q.quote_number}.pdf`, bytes);
+  await admin.from("quotes").update({
+    sent_at: q.sent_at ?? new Date().toISOString(), sent_to: recipients.join(", "), status: q.status === "draft" ? "sent" : q.status,
+  }).eq("id", id);
+  await admin.from("quote_events").insert({ quote_id: id, kind: "sent", created_by: userId, detail: `${q.sent_at ? "Re-sent" : "Sent"} to ${recipients.join(", ")}` });
+  return Response.json({ ok: true });
+}
+
 Deno.serve(async (req) => {
   try {
     const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
-    const { invoice_id, action, to, greeting, message } = await req.json();
-    if (!invoice_id) return new Response("missing invoice_id", { status: 400 });
+    const { invoice_id, estimate_id, action, to, greeting, message } = await req.json();
+    if (!invoice_id && !estimate_id) return new Response("missing invoice_id", { status: 400 });
 
     const { data: me } = await admin.auth.getUser(token);
     if (!me?.user) return new Response("Please sign in again", { status: 401 });
     const { data: profile } = await admin.from("profiles").select("role, active").eq("id", me.user.id).maybeSingle();
     if (!profile?.active || profile.role !== "office") return new Response("not allowed", { status: 403 });
+    if (estimate_id) return await estimate(estimate_id, action, to, greeting, message, me.user.id);
 
     const { data: inv } = await admin.from("invoices")
       .select("*, customers(name, email), jobs(job_number), sites(name, address_line1, address_line2, town, postcode)")
@@ -60,6 +121,7 @@ Deno.serve(async (req) => {
     const x = inv as any;
 
     const bytes = await buildInvoicePdf(PDFLib, {
+      kind: "invoice", sectionSubtotals: !!inv.show_section_subtotals,
       invoice: { ...inv, total: Number(inv.total), amount_paid: Number(inv.amount_paid) },
       lines: (lines ?? []).map((l) => ({ ...l, quantity: Number(l.quantity), unit_price: Number(l.unit_price), line_total: Number(l.line_total) })),
       site: x.sites, jobNumber: x.jobs?.job_number ?? null, customerName: x.customers?.name ?? "",

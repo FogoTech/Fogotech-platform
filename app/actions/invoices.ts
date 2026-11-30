@@ -23,8 +23,13 @@ export async function createInvoice(formData: FormData) {
   let reference: string | null = null;
 
   if (jobId) {
-    const { data: job } = await supabase.from("jobs").select("customer_id, site_id, title").eq("id", jobId).single();
+    const { data: job } = await supabase.from("jobs").select("customer_id, site_id, title, quote_id").eq("id", jobId).single();
     if (!job) redirect("/office/invoices?error=Job%20not%20found");
+    // Job from an estimate: choose which sections to invoice (unless a blank invoice was asked for)
+    if (job!.quote_id && formData.get("blank") !== "1") {
+      const { data: open } = await supabase.from("quote_lines").select("id").eq("quote_id", job!.quote_id).eq("kind", "item").is("invoice_id", null).limit(1);
+      if (open?.length) redirect(`/office/invoices/from-estimate?job=${jobId}`);
+    }
     customerId = job!.customer_id; siteId = job!.site_id; reference = job!.title;
   }
   if (!customerId) redirect("/office/invoices?error=Choose%20a%20customer");
@@ -60,6 +65,7 @@ export async function saveInvoice(formData: FormData) {
     bill_to: get("bill_to"), reference: get("reference"), site_id: get("site_id"),
     issue_date: issue, terms, due_date: due, notes: get("notes"),
     payment_template_id: get("payment_template_id"),
+    show_section_subtotals: formData.get("show_section_subtotals") === "on",
   }).eq("id", id);
   if (error) redirect(`${back}?error=${enc(error.message)}`);
 
@@ -69,10 +75,10 @@ export async function saveInvoice(formData: FormData) {
   const rows = lines
     .map((l, i) => ({
       invoice_id: id, sort_order: i,
-      kind: l.kind === "heading" ? "heading" : "item",
+      kind: l.kind === "heading" || l.kind === "text" ? l.kind : "item",
       description: String(l.description ?? "").trim(),
-      quantity: l.kind === "heading" ? 0 : Number(l.quantity) || 0,
-      unit_price: l.kind === "heading" ? 0 : Math.round((Number(l.unit_price) || 0) * 100) / 100,
+      quantity: l.kind === "heading" || l.kind === "text" ? 0 : Number(l.quantity) || 0,
+      unit_price: l.kind === "heading" || l.kind === "text" ? 0 : Math.round((Number(l.unit_price) || 0) * 100) / 100,
     }))
     .filter((l) => l.description || l.unit_price);
   const del = await supabase.from("invoice_lines").delete().eq("invoice_id", id);

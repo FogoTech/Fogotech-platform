@@ -5,6 +5,7 @@ import { JobPhotos } from "@/components/JobPhotos";
 import { JobPhotoUploader } from "@/components/JobPhotoUploader";
 import { JobReports } from "@/components/ReportEditor";
 import { createInvoice } from "@/app/actions/invoices";
+import { createEstimate } from "@/app/actions/estimates";
 import { STATUS_STYLE, invoiceStatus } from "@/lib/invoices";
 import { money } from "@/lib/money";
 import { Notice, PageHeader, StatusBadge } from "@/components/ui";
@@ -111,6 +112,9 @@ export default async function OfficeJob({ params, searchParams }: {
     supabase.from("job_expenses").select("*, engineer:profiles(full_name)").eq("job_id", id).order("created_at"),
     supabase.from("sites").select("id, name, postcode").eq("customer_id", job.customer_id).order("name"),
   ]);
+  const { data: jobEstimate } = job.quote_id
+    ? await supabase.from("quotes").select("id, quote_number, total, reference").eq("id", job.quote_id).maybeSingle()
+    : { data: null };
   const { data: jobInvoices } = await supabase.from("invoices").select("id, invoice_number, status, due_date, total, amount_paid").eq("job_id", id).order("created_at");
 
   const startDefault = sp.s ?? isoToLondonLocal(job.scheduled_start);
@@ -193,6 +197,20 @@ export default async function OfficeJob({ params, searchParams }: {
       <h2 className="mb-3 mt-8 text-lg font-semibold">Photos</h2>
       <JobPhotos jobId={job.id} />
       <div className="mt-3"><JobPhotoUploader jobId={job.id} userId={profile.id} stages={["in_progress", "completed", "request"]} /></div>
+
+      <h2 className="mb-3 mt-8 text-lg font-semibold">Estimate</h2>
+      <div className="space-y-2">
+        {jobEstimate ? (
+          <Link href={`/office/estimates/${jobEstimate.id}`} className="card flex items-center justify-between gap-2 text-sm hover:border-brand-green">
+            <span><span className="font-semibold">{jobEstimate.quote_number}</span>{jobEstimate.reference ? ` · ${jobEstimate.reference}` : ""}</span>
+            <span className="font-semibold">{money(jobEstimate.total)}</span>
+          </Link>
+        ) : <p className="text-sm text-brand-mute">This job isn&apos;t from an estimate.</p>}
+        <form action={createEstimate}>
+          <input type="hidden" name="job_id" value={job.id} />
+          <SubmitButton className="btn-outline" pendingText="Creating…">+ New estimate for this job</SubmitButton>
+        </form>
+      </div>
 
       <h2 className="mb-3 mt-8 text-lg font-semibold">Invoices</h2>
       <div className="space-y-2">

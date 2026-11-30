@@ -6,6 +6,7 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { RevealButton } from "@/components/RevealButton";
 import { CREDENTIAL_SELECT, type CredentialRow } from "@/components/CredentialList";
 import { ACTIVE_STATUSES, formatDate } from "@/lib/labels";
+import { createEstimate } from "@/app/actions/estimates";
 import { money } from "@/lib/money";
 
 async function saveSite(formData: FormData) {
@@ -88,7 +89,11 @@ export default async function SiteDetail({ params, searchParams }: {
   return (
     <>
       <Link href={`/office/customers/${customer.id}`} className="mb-2 inline-block text-sm text-brand-green hover:underline">← {customer.name}</Link>
-      <PageHeader title={s.name} action={<Link href={`/office/jobs/new?site=${id}`} className="btn-gold">+ New job at this site</Link>} />
+      <PageHeader title={s.name} action={
+        <div className="flex flex-wrap gap-2">
+          <form action={createEstimate}><input type="hidden" name="site_id" value={id} /><SubmitButton className="btn-outline" pendingText="Creating…">+ New estimate</SubmitButton></form>
+          <Link href={`/office/jobs/new?site=${id}`} className="btn-gold">+ New job at this site</Link>
+        </div>} />
       {sp.error && <Notice tone="error">{sp.error}</Notice>}
       {sp.saved && <Notice tone="success">Site details saved.</Notice>}
 

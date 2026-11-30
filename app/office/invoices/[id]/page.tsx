@@ -30,10 +30,10 @@ export default async function InvoicePage({ params, searchParams }: {
     supabase.from("sites").select("id, name, postcode").eq("customer_id", customer.id).order("name"),
     supabase.from("tradify_price_list").select("description, sell_price_standard").order("description"),
   ]);
-  const initial: Line[] = (lines ?? []).map((l) => ({
-    kind: l.kind === "heading" ? "heading" : "item", description: l.description ?? "",
-    quantity: l.kind === "heading" ? "" : String(Number(l.quantity)), unit_price: l.kind === "heading" ? "" : String(Number(l.unit_price)),
-  }));
+  const initial: Line[] = (lines ?? []).map((l) => {
+    const k = (l.kind === "heading" || l.kind === "text" ? l.kind : "item") as Line["kind"];
+    return { kind: k, description: l.description ?? "", quantity: k === "item" ? String(Number(l.quantity)) : "", unit_price: k === "item" ? String(Number(l.unit_price)) : "" };
+  });
   const priceList = (price ?? []).filter((p) => p.description).map((p) => ({ d: p.description as string, p: Number(p.sell_price_standard) || 0 }));
   const view = invoiceStatus(inv);
   const st = STATUS_STYLE[view];
@@ -107,6 +107,10 @@ export default async function InvoicePage({ params, searchParams }: {
         <div className="card">
           <div className="mb-2 font-semibold">Lines</div>
           <InvoiceLines initial={initial} priceList={priceList} amountPaid={Number(inv.amount_paid)} />
+          <label className="mt-3 flex items-center gap-2 text-sm">
+            <input type="checkbox" name="show_section_subtotals" defaultChecked={inv.show_section_subtotals} className="h-5 w-5 accent-brand-green" />
+            Show a subtotal under each section on the PDF
+          </label>
         </div>
 
         <div className="card">
