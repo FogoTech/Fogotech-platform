@@ -1,6 +1,9 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useActionState, useEffect, useMemo, useState } from "react";
+import { useFormStatus } from "react-dom";
+import { Modal } from "@/components/Modal";
+import { quickAddItem, type QuickItemResult } from "@/app/actions/customers";
 
 export type Line = { kind: "item" | "heading" | "text"; description: string; quantity: string; unit_price: string };
 export type PriceItem = { d: string; p: number };
@@ -8,8 +11,8 @@ export type PriceItem = { d: string; p: number };
 const gbp = (n: number) => n.toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 /** Description box with type-ahead search of the price list, plus a ▾ button to browse it all. */
-function ItemPicker({ value, onChange, onPick, priceList }: {
-  value: string; onChange: (v: string) => void; onPick: (item: PriceItem) => void; priceList: PriceItem[];
+function ItemPicker({ value, onChange, onPick, priceList, onNewItem }: {
+  value: string; onChange: (v: string) => void; onPick: (item: PriceItem) => void; priceList: PriceItem[]; onNewItem: (text: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [browse, setBrowse] = useState(false);
@@ -24,7 +27,8 @@ function ItemPicker({ value, onChange, onPick, priceList }: {
       .sort((a, b) => Number(!a.d.toLowerCase().startsWith(q)) - Number(!b.d.toLowerCase().startsWith(q)) || a.d.localeCompare(b.d))
       .slice(0, 50);
   }, [q, browse, priceList]);
-  const show = open && matches.length > 0;
+  const exact = !!q && priceList.some((x) => x.d.trim().toLowerCase() === q);
+  const show = open && (matches.length > 0 || (!!q && !exact));
   const pick = (x: PriceItem) => { onPick(x); setOpen(false); setBrowse(false); };
 
   return (
@@ -48,6 +52,14 @@ function ItemPicker({ value, onChange, onPick, priceList }: {
       </div>
       {show && (
         <ul className="absolute z-20 mt-1 max-h-72 w-full overflow-auto rounded-lg border border-brand-line bg-white shadow-lg">
+          {q && !exact && (
+            <li>
+              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => { setOpen(false); onNewItem(value.trim()); }}
+                className="w-full border-b border-brand-line px-3 py-2 text-left text-sm font-semibold text-brand-green hover:bg-brand-bg">
+                + Save &ldquo;{value.trim().split("\n")[0].slice(0, 60)}&rdquo; as a new item
+              </button>
+            </li>
+          )}
           {matches.map((x, i) => (
             <li key={i}>
               <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => pick(x)}
@@ -67,6 +79,19 @@ export function InvoiceLines({ initial, priceList, amountPaid = 0, sectionsHint 
   initial: Line[]; priceList: PriceItem[]; amountPaid?: number; sectionsHint?: boolean;
 }) {
   const [lines, setLines] = useState<Line[]>(initial.length ? initial : [{ kind: "item", description: "", quantity: "1", unit_price: "" }]);
+  const [items, setItems] = useState<PriceItem[]>(priceList);
+  const [newItem, setNewItem] = useState<{ line: number | null; text: string } | null>(null);
+  const [itemState, itemAction] = useActionState<QuickItemResult, FormData>(quickAddItem, null);
+  useEffect(() => {
+    if (!itemState?.ok) return;
+    const it = { d: itemState.d, p: itemState.p };
+    setItems((l) => [it, ...l]);
+    setNewItem((n) => {
+      if (n?.line != null) setLines((ls) => ls.map((l, j) => (j === n.line ? { ...l, description: it.d, unit_price: String(it.p) } : l)));
+      else setLines((ls) => [...ls, { kind: "item", description: it.d, quantity: "1", unit_price: String(it.p) }]);
+      return null;
+    });
+  }, [itemState]);
 
   const set = (i: number, patch: Partial<Line>) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   const move = (i: number, by: number) => setLines((ls) => {
@@ -101,7 +126,7 @@ export function InvoiceLines({ initial, priceList, amountPaid = 0, sectionsHint 
                 placeholder="Note line (no price), e.g. Move kiosks to marquee pole" onChange={(e) => set(i, { description: e.target.value })} />
             ) : (
               <div className="grid grid-cols-12 gap-2">
-                <ItemPicker value={l.description} priceList={priceList}
+                <ItemPicker value={l.description} priceList={items} onNewItem={(text) => setNewItem({ line: i, text })}
                   onChange={(v) => set(i, { description: v })}
                   onPick={(x) => set(i, { description: x.d, unit_price: String(x.p) })} />
                 <input className="input col-span-3 md:col-span-1" inputMode="decimal" value={l.quantity} aria-label="Quantity"
@@ -125,6 +150,7 @@ export function InvoiceLines({ initial, priceList, amountPaid = 0, sectionsHint 
         <button type="button" className="btn-outline" onClick={() => setLines((ls) => [...ls, { kind: "item", description: "", quantity: "1", unit_price: "" }])}>+ Add line</button>
         <button type="button" className="btn-outline" onClick={() => setLines((ls) => [...ls, { kind: "heading", description: "", quantity: "", unit_price: "" }])}>+ Add {sectionsHint ? "section" : "heading"}</button>
         <button type="button" className="btn-outline" onClick={() => setLines((ls) => [...ls, { kind: "text", description: "", quantity: "", unit_price: "" }])}>+ Add note line</button>
+        <button type="button" className="btn-outline" onClick={() => setNewItem({ line: null, text: "" })}>+ New item</button>
       </div>
 
       <div className="mt-4 ml-auto max-w-xs space-y-1 text-sm">
@@ -138,6 +164,25 @@ export function InvoiceLines({ initial, priceList, amountPaid = 0, sectionsHint 
         )}
         <p className="text-xs text-brand-mute">Not VAT registered – no VAT added.</p>
       </div>
+
+      <Modal open={!!newItem} onClose={() => setNewItem(null)} title="New item for the price list">
+        <form action={itemAction} className="grid gap-3 p-5 sm:grid-cols-2">
+          {itemState && !itemState.ok && <div className="rounded bg-red-50 p-2 text-sm text-red-700 sm:col-span-2">{itemState.error}</div>}
+          <div className="sm:col-span-2"><label className="label">Description (as it shows on estimates and invoices)</label>
+            <textarea className="input min-h-20" name="description" defaultValue={newItem?.text ?? ""} required autoFocus
+              placeholder={"e.g. Single Network point\n- Inc. Cable & connectors"} /></div>
+          <div><label className="label">Sell price £</label><input className="input" name="unit_price" inputMode="decimal" required /></div>
+          <div><label className="label">Cost price £ (optional)</label><input className="input" name="cost_price" inputMode="decimal" /></div>
+          <div className="sm:col-span-2"><label className="label">Item code (optional)</label><input className="input" name="code" /></div>
+          <div className="flex gap-2 sm:col-span-2"><SaveItem /><button type="button" className="btn-outline" onClick={() => setNewItem(null)}>Cancel</button></div>
+          <p className="text-xs text-brand-mute sm:col-span-2">Saved to your price list for next time, and added to this line.</p>
+        </form>
+      </Modal>
     </div>
   );
+}
+
+function SaveItem() {
+  const { pending } = useFormStatus();
+  return <button type="submit" className="btn-primary" disabled={pending}>{pending ? "Saving…" : "Save item"}</button>;
 }

@@ -38,7 +38,7 @@ export function CustomerPicker({ customers, name = "customer_id" }: { customers:
         + New customer
       </button>
 
-      {mounted && createPortal(<dialog ref={dialog} className="w-[min(32rem,calc(100vw-2rem))] rounded-xl border border-brand-line p-0 shadow-xl backdrop:bg-black/40">
+      {mounted && createPortal(<dialog ref={dialog} className="m-auto max-h-[calc(100dvh-2rem)] w-[min(32rem,calc(100vw-2rem))] overflow-auto rounded-xl border border-brand-line p-0 shadow-xl backdrop:bg-black/40">
         {/* Rendered outside the page's form (a form can't sit inside another form) */}
         <form action={action} className="grid gap-3 p-5 sm:grid-cols-2">
           <div className="flex items-center justify-between sm:col-span-2">

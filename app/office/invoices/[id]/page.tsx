@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { requireProfile } from "@/lib/auth";
 import { Notice } from "@/components/ui";
 import { SubmitButton } from "@/components/SubmitButton";
+import { SitePicker } from "@/components/SitePicker";
 import { InvoiceLines, type Line } from "@/components/InvoiceLines";
 import { saveInvoice, sendReminder, recordPayment, deletePayment, voidInvoice, deleteDraftInvoice } from "@/app/actions/invoices";
 import { STATUS_STYLE, TERMS, invoiceStatus, todayLondon } from "@/lib/invoices";
@@ -22,19 +23,23 @@ export default async function InvoicePage({ params, searchParams }: {
   const customer = inv.customers as unknown as { id: string; name: string; email: string | null };
   const job = inv.jobs as unknown as { id: string; job_number: string; title: string } | null;
 
-  const [{ data: lines }, { data: payments }, { data: events }, { data: templates }, { data: sites }, { data: price }] = await Promise.all([
+  const [{ data: lines }, { data: payments }, { data: events }, { data: templates }, { data: sites }, { data: price }, { data: ownItems }] = await Promise.all([
     supabase.from("invoice_lines").select("kind, description, quantity, unit_price").eq("invoice_id", id).order("sort_order"),
     supabase.from("invoice_payments").select("id, paid_on, amount, method, note").eq("invoice_id", id).order("paid_on"),
     supabase.from("invoice_events").select("kind, detail, created_at").eq("invoice_id", id).order("created_at", { ascending: false }),
     supabase.from("payment_templates").select("id, name, is_default").eq("active", true).order("sort_order").order("name"),
     supabase.from("sites").select("id, name, postcode").eq("customer_id", customer.id).order("name"),
     supabase.from("tradify_price_list").select("description, sell_price_standard").order("description"),
+    supabase.from("items").select("name, description, unit_price").eq("active", true).order("name"),
   ]);
   const initial: Line[] = (lines ?? []).map((l) => {
     const k = (l.kind === "heading" || l.kind === "text" ? l.kind : "item") as Line["kind"];
     return { kind: k, description: l.description ?? "", quantity: k === "item" ? String(Number(l.quantity)) : "", unit_price: k === "item" ? String(Number(l.unit_price)) : "" };
   });
-  const priceList = (price ?? []).filter((p) => p.description).map((p) => ({ d: p.description as string, p: Number(p.sell_price_standard) || 0 }));
+  const priceList = [
+    ...(ownItems ?? []).map((i) => ({ d: (i.description || i.name) as string, p: Number(i.unit_price) || 0 })),
+    ...(price ?? []).filter((p) => p.description).map((p) => ({ d: p.description as string, p: Number(p.sell_price_standard) || 0 })),
+  ];
   const view = invoiceStatus(inv);
   const st = STATUS_STYLE[view];
   const due = Number(inv.total) - Number(inv.amount_paid);
@@ -71,10 +76,7 @@ export default async function InvoicePage({ params, searchParams }: {
           </div>
           <div>
             <label className="label">Site</label>
-            <select className="input" name="site_id" defaultValue={inv.site_id ?? ""}>
-              <option value="">No site</option>
-              {(sites ?? []).map((s) => <option key={s.id} value={s.id}>{s.name}{s.postcode ? ` (${s.postcode})` : ""}</option>)}
-            </select>
+            <SitePicker customerId={customer.id} sites={sites ?? []} defaultValue={inv.site_id ?? ""} />
           </div>
           <div><label className="label">Reference</label><input className="input" name="reference" defaultValue={inv.reference ?? ""} placeholder="e.g. Door adjustment" /></div>
           <div className="grid grid-cols-2 gap-3">

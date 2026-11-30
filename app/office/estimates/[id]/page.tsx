@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { requireProfile } from "@/lib/auth";
 import { Notice } from "@/components/ui";
 import { SubmitButton } from "@/components/SubmitButton";
+import { SitePicker } from "@/components/SitePicker";
 import { InvoiceLines, type Line } from "@/components/InvoiceLines";
 import { saveEstimate, acceptEstimate, declineEstimate, reopenEstimate, deleteDraftEstimate, copyEstimate } from "@/app/actions/estimates";
 import { ESTIMATE_STYLE, estimateStatus, todayLondon } from "@/lib/estimates";
@@ -19,7 +20,7 @@ export default async function EstimatePage({ params, searchParams }: {
   if (!q) notFound();
   const customer = q.customers as unknown as { id: string; name: string; email: string | null };
 
-  const [{ data: lines }, { data: events }, { data: sites }, { data: price }, { data: jobs }, { data: invoices }, { data: openJobs }] = await Promise.all([
+  const [{ data: lines }, { data: events }, { data: sites }, { data: price }, { data: jobs }, { data: invoices }, { data: openJobs }, { data: ownItems }] = await Promise.all([
     supabase.from("quote_lines").select("kind, description, quantity, unit_price, invoice_id").eq("quote_id", id).order("sort_order"),
     supabase.from("quote_events").select("kind, detail, created_at").eq("quote_id", id).order("created_at", { ascending: false }),
     supabase.from("sites").select("id, name, postcode").eq("customer_id", customer.id).order("name"),
@@ -27,13 +28,17 @@ export default async function EstimatePage({ params, searchParams }: {
     supabase.from("jobs").select("id, job_number, title, status").eq("quote_id", id),
     supabase.from("invoices").select("id, invoice_number, total, status").eq("quote_id", id).order("created_at"),
     supabase.from("jobs").select("id, job_number, title").eq("customer_id", customer.id).not("status", "in", "(completed,invoiced,cancelled)").order("created_at", { ascending: false }),
+    supabase.from("items").select("name, description, unit_price").eq("active", true).order("name"),
   ]);
   const initial: Line[] = (lines ?? []).map((l) => {
     const k = (l.kind === "heading" || l.kind === "text" ? l.kind : "item") as Line["kind"];
     return { kind: k, description: l.description ?? "", quantity: k === "item" ? String(Number(l.quantity)) : "", unit_price: k === "item" ? String(Number(l.unit_price)) : "" };
   });
   const locked = (lines ?? []).some((l) => l.invoice_id);
-  const priceList = (price ?? []).filter((p) => p.description).map((p) => ({ d: p.description as string, p: Number(p.sell_price_standard) || 0 }));
+  const priceList = [
+    ...(ownItems ?? []).map((i) => ({ d: (i.description || i.name) as string, p: Number(i.unit_price) || 0 })),
+    ...(price ?? []).filter((p) => p.description).map((p) => ({ d: p.description as string, p: Number(p.sell_price_standard) || 0 })),
+  ];
   const view = estimateStatus(q);
   const st = ESTIMATE_STYLE[view];
 
@@ -97,10 +102,7 @@ export default async function EstimatePage({ params, searchParams }: {
           </div>
           <div>
             <label className="label">Site</label>
-            <select className="input" name="site_id" defaultValue={q.site_id ?? ""}>
-              <option value="">No site</option>
-              {(sites ?? []).map((s) => <option key={s.id} value={s.id}>{s.name}{s.postcode ? ` (${s.postcode})` : ""}</option>)}
-            </select>
+            <SitePicker customerId={customer.id} sites={sites ?? []} defaultValue={q.site_id ?? ""} />
           </div>
           <div><label className="label">Reference</label><input className="input" name="reference" defaultValue={q.reference ?? ""} placeholder="e.g. Move kiosks & refit on poles" /></div>
           <div className="grid grid-cols-2 gap-3">
