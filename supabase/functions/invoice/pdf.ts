@@ -8,7 +8,7 @@ export type InvoiceInput = {
   estimate?: { validDays: number; terms: string | null };
   invoice: { invoice_number: string; issue_date: string | null; due_date: string | null; terms: string | null; bill_to: string | null;
     reference: string | null; notes: string | null; total: number; amount_paid: number; status: string };
-  lines: { kind: string; description: string | null; quantity: number; unit_price: number; line_total: number }[];
+  lines: { kind: string; description: string | null; quantity: number; unit_price: number; line_total: number; image?: Uint8Array | null }[];
   site: { name: string | null; address_line1?: string | null; address_line2?: string | null; town?: string | null; postcode?: string | null } | null;
   jobNumber: string | null;
   customerName: string;
@@ -148,7 +148,16 @@ export async function buildInvoicePdf(L: any, d: InvoiceInput): Promise<Uint8Arr
     const isHead = ln.kind === "heading", isText = ln.kind === "text";
     if (isHead) { sectionSubtotal(); inSection = true; }
     const desc = wrap(ln.description ?? "", isHead ? bold : font, size, isText || isHead ? CW - 2 * pad : descW);
-    const rowH = desc.length * lh + (sections ? (isHead ? 12 : 8) : 14);
+    // optional item picture, drawn under the description
+    let pic: any = null, picW = 0, picH = 0;
+    if (ln.image && !isHead && !isText) {
+      try {
+        pic = ln.image[0] === 0x89 ? await pdf.embedPng(ln.image) : await pdf.embedJpg(ln.image);
+        const sc = Math.min(110 / pic.width, 75 / pic.height, 1);
+        picW = pic.width * sc; picH = pic.height * sc;
+      } catch { pic = null; }
+    }
+    const rowH = desc.length * lh + (sections ? (isHead ? 12 : 8) : 14) + (pic ? picH + 6 : 0);
     // keep a heading together with the line after it
     if (y - rowH - (isHead ? 40 : 0) < BOTTOM) { newPage(); tableHeader(); }
     let ty = y - (sections ? 6 : 8) - size;
@@ -161,6 +170,7 @@ export async function buildInvoicePdf(L: any, d: InvoiceInput): Promise<Uint8Arr
       }
       ty -= lh;
     }
+    if (pic) page.drawImage(pic, { x: xDesc, y: ty + lh - size - 2 - picH, width: picW, height: picH });
     y -= rowH;
     if (!isHead && !isText) { secTotal += Number(ln.line_total) || 0; secItems++; }
     if (!sections) page.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 0.6, color: GREEN });

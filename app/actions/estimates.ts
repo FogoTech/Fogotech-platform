@@ -51,7 +51,7 @@ export async function createEstimate(formData: FormData) {
   redirect(`/office/estimates/${data!.id}`);
 }
 
-type LineIn = { kind?: string; description?: string; quantity?: number | string; unit_price?: number | string };
+type LineIn = { kind?: string; description?: string; quantity?: number | string; unit_price?: number | string; image_path?: string | null; show_image?: boolean };
 
 export async function saveEstimate(formData: FormData) {
   const { supabase } = await requireProfile(["office"]);
@@ -80,6 +80,7 @@ export async function saveEstimate(formData: FormData) {
         quote_id: id, sort_order: i, kind, description: String(l.description ?? "").trim(),
         quantity: kind === "item" ? Number(l.quantity) || 0 : 0,
         unit_price: kind === "item" ? Math.round((Number(l.unit_price) || 0) * 100) / 100 : 0, vat_rate: 0,
+        image_path: kind === "item" ? l.image_path ?? null : null, show_image: kind === "item" && !!l.image_path && !!l.show_image,
       };
     }).filter((l) => l.description || l.unit_price);
     const del = await supabase.from("quote_lines").delete().eq("quote_id", id);
@@ -168,7 +169,7 @@ export async function copyEstimate(formData: FormData) {
     show_section_subtotals: q!.show_section_subtotals, status: "draft", created_by: profile.id,
   }).select("id").single();
   if (error) redirect(`/office/estimates/${id}?error=${enc(error.message)}`);
-  const { data: lines } = await supabase.from("quote_lines").select("kind, description, quantity, unit_price, sort_order").eq("quote_id", id);
+  const { data: lines } = await supabase.from("quote_lines").select("kind, description, quantity, unit_price, sort_order, image_path, show_image").eq("quote_id", id);
   if (lines?.length) await supabase.from("quote_lines").insert(lines.map((l) => ({ ...l, quote_id: copy!.id, vat_rate: 0 })));
   redirect(`/office/estimates/${copy!.id}`);
 }

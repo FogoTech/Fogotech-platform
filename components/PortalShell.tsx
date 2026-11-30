@@ -19,6 +19,7 @@ const NAV: Record<Profile["role"], NavItem[]> = {
     { href: "/office/reports", label: "Reports & certificates", icon: "📋" },
     { href: "/office/estimates", label: "Estimates", icon: "📝" },
     { href: "/office/invoices", label: "Invoices", icon: "💷" },
+    { href: "/office/price-list", label: "Price list", icon: "🏷️" },
     { href: "/office/login-requests", label: "Login access requests", icon: "🔐" },
     { href: "/office/archive", label: "Archive (Tradify)", icon: "🗄️" },
     { href: "/office/users", label: "Users & portal accounts", icon: "👤" },

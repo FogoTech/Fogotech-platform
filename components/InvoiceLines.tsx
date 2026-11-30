@@ -1,12 +1,13 @@
 "use client";
+/* eslint-disable @next/next/no-img-element */
 
-import { useActionState, useEffect, useMemo, useState } from "react";
-import { useFormStatus } from "react-dom";
+import { useCallback, useMemo, useState } from "react";
 import { Modal } from "@/components/Modal";
-import { quickAddItem, type QuickItemResult } from "@/app/actions/customers";
+import { ItemForm, type Pricing } from "@/components/ItemForm";
+import type { SavedItem } from "@/app/actions/items";
 
-export type Line = { kind: "item" | "heading" | "text"; description: string; quantity: string; unit_price: string };
-export type PriceItem = { d: string; p: number };
+export type Line = { kind: "item" | "heading" | "text"; description: string; quantity: string; unit_price: string; image_path?: string | null; image_url?: string | null; show_image?: boolean };
+export type PriceItem = { d: string; p: number; img?: string | null; url?: string | null };
 
 const gbp = (n: number) => n.toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -75,23 +76,21 @@ function ItemPicker({ value, onChange, onPick, priceList, onNewItem }: {
 }
 
 /** Editable invoice/estimate lines. Saves as JSON in a hidden field called lines_json. */
-export function InvoiceLines({ initial, priceList, amountPaid = 0, sectionsHint = false }: {
-  initial: Line[]; priceList: PriceItem[]; amountPaid?: number; sectionsHint?: boolean;
+export function InvoiceLines({ initial, priceList, amountPaid = 0, sectionsHint = false, suppliers = [], pricing, allowImages = false }: {
+  initial: Line[]; priceList: PriceItem[]; amountPaid?: number; sectionsHint?: boolean; suppliers?: string[]; pricing: Pricing; allowImages?: boolean;
 }) {
   const [lines, setLines] = useState<Line[]>(initial.length ? initial : [{ kind: "item", description: "", quantity: "1", unit_price: "" }]);
   const [items, setItems] = useState<PriceItem[]>(priceList);
   const [newItem, setNewItem] = useState<{ line: number | null; text: string } | null>(null);
-  const [itemState, itemAction] = useActionState<QuickItemResult, FormData>(quickAddItem, null);
-  useEffect(() => {
-    if (!itemState?.ok) return;
-    const it = { d: itemState.d, p: itemState.p };
-    setItems((l) => [it, ...l]);
+  const onItemSaved = useCallback((it: SavedItem) => {
+    setItems((l) => [{ d: it.d, p: it.p, img: it.img, url: it.url }, ...l]);
+    const pic = { image_path: it.img, image_url: it.url, show_image: !!it.img };
     setNewItem((n) => {
-      if (n?.line != null) setLines((ls) => ls.map((l, j) => (j === n.line ? { ...l, description: it.d, unit_price: String(it.p) } : l)));
-      else setLines((ls) => [...ls, { kind: "item", description: it.d, quantity: "1", unit_price: String(it.p) }]);
+      if (n?.line != null) setLines((ls) => ls.map((l, j) => (j === n.line ? { ...l, description: it.d, unit_price: String(it.p), ...pic } : l)));
+      else setLines((ls) => [...ls, { kind: "item", description: it.d, quantity: "1", unit_price: String(it.p), ...pic }]);
       return null;
     });
-  }, [itemState]);
+  }, []);
 
   const set = (i: number, patch: Partial<Line>) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   const move = (i: number, by: number) => setLines((ls) => {
@@ -113,7 +112,7 @@ export function InvoiceLines({ initial, priceList, amountPaid = 0, sectionsHint 
 
   return (
     <div>
-      <input type="hidden" name="lines_json" value={JSON.stringify(lines)} />
+      <input type="hidden" name="lines_json" value={JSON.stringify(lines.map(({ image_url: _u, ...l }) => l))} />
 
       <div className="space-y-2">
         {lines.map((l, i) => (
@@ -128,13 +127,20 @@ export function InvoiceLines({ initial, priceList, amountPaid = 0, sectionsHint 
               <div className="grid grid-cols-12 gap-2">
                 <ItemPicker value={l.description} priceList={items} onNewItem={(text) => setNewItem({ line: i, text })}
                   onChange={(v) => set(i, { description: v })}
-                  onPick={(x) => set(i, { description: x.d, unit_price: String(x.p) })} />
+                  onPick={(x) => set(i, { description: x.d, unit_price: String(x.p), image_path: x.img ?? null, image_url: x.url ?? null, show_image: false })} />
                 <input className="input col-span-3 md:col-span-1" inputMode="decimal" value={l.quantity} aria-label="Quantity"
                   onChange={(e) => set(i, { quantity: e.target.value })} />
                 <input className="input col-span-4 md:col-span-2" inputMode="decimal" value={l.unit_price} placeholder="Unit £" aria-label="Unit price"
                   onChange={(e) => set(i, { unit_price: e.target.value })} />
                 <div className="col-span-5 self-center text-right text-sm font-semibold md:col-span-3">£{gbp(amount(l))}</div>
               </div>
+            )}
+            {allowImages && l.kind === "item" && l.image_path && (
+              <label className="mt-2 flex items-center gap-3 text-sm">
+                {l.image_url && <img src={l.image_url} alt="" className="h-12 w-12 rounded border border-brand-line object-contain" />}
+                <input type="checkbox" checked={!!l.show_image} onChange={(e) => set(i, { show_image: e.target.checked })} className="h-5 w-5 accent-brand-green" />
+                Show picture on the estimate
+              </label>
             )}
             <div className="mt-1 flex items-center justify-end gap-3 text-xs">
               {sectionEnds.has(i) && <span className="mr-auto font-semibold">Section subtotal £{gbp(sectionEnds.get(i)!)}</span>}
@@ -166,23 +172,8 @@ export function InvoiceLines({ initial, priceList, amountPaid = 0, sectionsHint 
       </div>
 
       <Modal open={!!newItem} onClose={() => setNewItem(null)} title="New item for the price list">
-        <form action={itemAction} className="grid gap-3 p-5 sm:grid-cols-2">
-          {itemState && !itemState.ok && <div className="rounded bg-red-50 p-2 text-sm text-red-700 sm:col-span-2">{itemState.error}</div>}
-          <div className="sm:col-span-2"><label className="label">Description (as it shows on estimates and invoices)</label>
-            <textarea className="input min-h-20" name="description" defaultValue={newItem?.text ?? ""} required autoFocus
-              placeholder={"e.g. Single Network point\n- Inc. Cable & connectors"} /></div>
-          <div><label className="label">Sell price £</label><input className="input" name="unit_price" inputMode="decimal" required /></div>
-          <div><label className="label">Cost price £ (optional)</label><input className="input" name="cost_price" inputMode="decimal" /></div>
-          <div className="sm:col-span-2"><label className="label">Item code (optional)</label><input className="input" name="code" /></div>
-          <div className="flex gap-2 sm:col-span-2"><SaveItem /><button type="button" className="btn-outline" onClick={() => setNewItem(null)}>Cancel</button></div>
-          <p className="text-xs text-brand-mute sm:col-span-2">Saved to your price list for next time, and added to this line.</p>
-        </form>
+        <ItemForm initialText={newItem?.text ?? ""} suppliers={suppliers} pricing={pricing} onSaved={onItemSaved} onCancel={() => setNewItem(null)} />
       </Modal>
     </div>
   );
-}
-
-function SaveItem() {
-  const { pending } = useFormStatus();
-  return <button type="submit" className="btn-primary" disabled={pending}>{pending ? "Saving…" : "Save item"}</button>;
 }

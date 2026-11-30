@@ -52,18 +52,26 @@ async function estimate(id: string, action: string, to: unknown, greeting: unkno
     .select("*, customers(name, email), sites(name, address_line1, address_line2, town, postcode)").eq("id", id).maybeSingle();
   if (!q) return new Response("Estimate not found", { status: 404 });
   const [{ data: lines }, { data: settings }, logo] = await Promise.all([
-    admin.from("quote_lines").select("kind, description, quantity, unit_price, line_total").eq("quote_id", id).order("sort_order"),
+    admin.from("quote_lines").select("kind, description, quantity, unit_price, line_total, image_path, show_image").eq("quote_id", id).order("sort_order"),
     admin.from("company_settings").select("*").maybeSingle(),
     logoBytes(),
   ]);
   // deno-lint-ignore no-explicit-any
   const x = q as any;
+  // Pictures the office chose to show on the estimate
+  const pics = new Map<string, Uint8Array>();
+  for (const l of lines ?? []) {
+    if (!l.show_image || !l.image_path || pics.has(l.image_path)) continue;
+    const { data } = await admin.storage.from("item-images").download(l.image_path);
+    if (data) pics.set(l.image_path, new Uint8Array(await data.arrayBuffer()));
+  }
   const bytes = await buildInvoicePdf(PDFLib, {
     kind: "estimate", sectionSubtotals: !!q.show_section_subtotals,
     estimate: { validDays: q.valid_days ?? 30, terms: q.terms ?? settings?.estimate_terms ?? null },
     invoice: { invoice_number: q.quote_number, issue_date: q.issue_date, due_date: q.valid_until, terms: null, bill_to: q.bill_to,
       reference: q.reference, notes: q.notes, total: Number(q.total), amount_paid: 0, status: q.status },
-    lines: (lines ?? []).map((l) => ({ ...l, quantity: Number(l.quantity), unit_price: Number(l.unit_price), line_total: Number(l.line_total) })),
+    lines: (lines ?? []).map((l) => ({ ...l, quantity: Number(l.quantity), unit_price: Number(l.unit_price), line_total: Number(l.line_total),
+      image: l.show_image && l.image_path ? pics.get(l.image_path) ?? null : null })),
     site: x.sites, jobNumber: null, customerName: x.customers?.name ?? "", template: null,
     company: { address: settings?.address ?? null, phone: settings?.phone ?? null, email: settings?.email ?? null }, logo,
   });
