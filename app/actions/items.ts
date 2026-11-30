@@ -79,3 +79,59 @@ export async function savePricingLevels(formData: FormData) {
   }).eq("id", true);
   revalidatePath("/office/price-list");
 }
+
+export async function saveRate(formData: FormData) {
+  const { supabase } = await requireProfile(["office"]);
+  const id = String(formData.get("id") ?? "") || null;
+  const name = String(formData.get("name") ?? "").trim();
+  if (!name) return;
+  const row = { name, rate: Math.round((Number(formData.get("rate")) || 0) * 100) / 100, unit: String(formData.get("unit") ?? "hour") };
+  if (id) await supabase.from("labour_rates").update(row).eq("id", id);
+  else await supabase.from("labour_rates").insert({ ...row, sort_order: 99 });
+  revalidatePath("/office/price-list");
+}
+
+export async function archiveRate(formData: FormData) {
+  const { supabase } = await requireProfile(["office"]);
+  await supabase.from("labour_rates").update({ active: false }).eq("id", String(formData.get("id")));
+  revalidatePath("/office/price-list");
+}
+
+export type SaveKitResult = { ok: true } | { ok: false; error: string } | null;
+
+/** Saves a kit (bundle of items and time) from the kit pop-up. */
+export async function saveKit(_prev: SaveKitResult, formData: FormData): Promise<SaveKitResult> {
+  const { supabase } = await requireProfile(["office"]);
+  const id = String(formData.get("id") ?? "") || null;
+  const name = String(formData.get("name") ?? "").trim();
+  if (!name) return { ok: false, error: "Please give the kit a name." };
+  let lines: { kind?: string; description?: string; quantity?: string; unit_price?: string; labour_rate_id?: string | null }[] = [];
+  try { lines = JSON.parse(String(formData.get("lines_json") ?? "[]")); } catch { lines = []; }
+  const rows = lines.filter((l) => (l.kind ?? "item") === "item" && String(l.description ?? "").trim()).map((l, i) => ({
+    line_type: l.labour_rate_id ? "time" : "item", labour_rate_id: l.labour_rate_id ?? null,
+    description: String(l.description).trim(), quantity: Number(l.quantity) || 1,
+    unit_price: Math.round((Number(l.unit_price) || 0) * 100) / 100, sort_order: i,
+  }));
+  if (!rows.length) return { ok: false, error: "Add at least one item or time line." };
+  const description = String(formData.get("description") ?? "").trim() || null;
+  let kitId = id;
+  if (id) {
+    const { error } = await supabase.from("kits").update({ name, description }).eq("id", id);
+    if (error) return { ok: false, error: error.message };
+    await supabase.from("kit_lines").delete().eq("kit_id", id);
+  } else {
+    const { data, error } = await supabase.from("kits").insert({ name, description }).select("id").single();
+    if (error || !data) return { ok: false, error: error?.message ?? "Could not save the kit." };
+    kitId = data.id;
+  }
+  const { error } = await supabase.from("kit_lines").insert(rows.map((r) => ({ ...r, kit_id: kitId })));
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/office/price-list");
+  return { ok: true };
+}
+
+export async function archiveKit(formData: FormData) {
+  const { supabase } = await requireProfile(["office"]);
+  await supabase.from("kits").update({ active: false }).eq("id", String(formData.get("id")));
+  revalidatePath("/office/price-list");
+}

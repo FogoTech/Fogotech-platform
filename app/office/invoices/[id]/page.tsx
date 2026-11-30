@@ -9,6 +9,7 @@ import { saveInvoice, sendReminder, recordPayment, deletePayment, voidInvoice, d
 import { STATUS_STYLE, TERMS, invoiceStatus, todayLondon } from "@/lib/invoices";
 import { formatDate, formatDateTime } from "@/lib/labels";
 import { money } from "@/lib/money";
+import { loadCatalog } from "@/lib/catalog";
 
 export default async function InvoicePage({ params, searchParams }: {
   params: Promise<{ id: string }>;
@@ -23,29 +24,18 @@ export default async function InvoicePage({ params, searchParams }: {
   const customer = inv.customers as unknown as { id: string; name: string; email: string | null };
   const job = inv.jobs as unknown as { id: string; job_number: string; title: string } | null;
 
-  const [{ data: lines }, { data: payments }, { data: events }, { data: templates }, { data: sites }, { data: price }, { data: ownItems }] = await Promise.all([
-    supabase.from("invoice_lines").select("kind, description, quantity, unit_price").eq("invoice_id", id).order("sort_order"),
+  const [{ data: lines }, { data: payments }, { data: events }, { data: templates }, { data: sites }] = await Promise.all([
+    supabase.from("invoice_lines").select("kind, description, quantity, unit_price, labour_rate_id").eq("invoice_id", id).order("sort_order"),
     supabase.from("invoice_payments").select("id, paid_on, amount, method, note").eq("invoice_id", id).order("paid_on"),
     supabase.from("invoice_events").select("kind, detail, created_at").eq("invoice_id", id).order("created_at", { ascending: false }),
     supabase.from("payment_templates").select("id, name, is_default").eq("active", true).order("sort_order").order("name"),
     supabase.from("sites").select("id, name, postcode").eq("customer_id", customer.id).order("name"),
-    supabase.from("tradify_price_list").select("description, sell_price_standard").order("description"),
-    supabase.from("items").select("name, description, unit_price").eq("active", true).order("name"),
   ]);
   const initial: Line[] = (lines ?? []).map((l) => {
     const k = (l.kind === "heading" || l.kind === "text" ? l.kind : "item") as Line["kind"];
-    return { kind: k, description: l.description ?? "", quantity: k === "item" ? String(Number(l.quantity)) : "", unit_price: k === "item" ? String(Number(l.unit_price)) : "" };
+    return { kind: k, description: l.description ?? "", quantity: k === "item" ? String(Number(l.quantity)) : "", unit_price: k === "item" ? String(Number(l.unit_price)) : "", labour_rate_id: l.labour_rate_id };
   });
-  const [{ data: supplierRows }, { data: pricingRow }] = await Promise.all([
-    supabase.from("suppliers").select("name").eq("active", true).order("name"),
-    supabase.from("company_settings").select("markup_standard, markup_level2, level2_name").maybeSingle(),
-  ]);
-  const suppliers = (supplierRows ?? []).map((x) => x.name as string);
-  const pricing = { markupStandard: Number(pricingRow?.markup_standard ?? 30), markupLevel2: Number(pricingRow?.markup_level2 ?? 50), level2Name: pricingRow?.level2_name ?? "50%" };
-  const priceList = [
-    ...(ownItems ?? []).map((i) => ({ d: (i.description || i.name) as string, p: Number(i.unit_price) || 0 })),
-    ...(price ?? []).filter((p) => p.description).map((p) => ({ d: p.description as string, p: Number(p.sell_price_standard) || 0 })),
-  ];
+  const { priceList, suppliers, pricing, rates, kits } = await loadCatalog(supabase);
   const view = invoiceStatus(inv);
   const st = STATUS_STYLE[view];
   const due = Number(inv.total) - Number(inv.amount_paid);
@@ -114,7 +104,7 @@ export default async function InvoicePage({ params, searchParams }: {
 
         <div className="card">
           <div className="mb-2 font-semibold">Lines</div>
-          <InvoiceLines initial={initial} priceList={priceList} suppliers={suppliers} pricing={pricing} amountPaid={Number(inv.amount_paid)} />
+          <InvoiceLines initial={initial} priceList={priceList} suppliers={suppliers} pricing={pricing} rates={rates} kits={kits} amountPaid={Number(inv.amount_paid)} />
           <label className="mt-3 flex items-center gap-2 text-sm">
             <input type="checkbox" name="show_section_subtotals" defaultChecked={inv.show_section_subtotals} className="h-5 w-5 accent-brand-green" />
             Show a subtotal under each section on the PDF

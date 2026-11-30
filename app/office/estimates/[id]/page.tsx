@@ -9,6 +9,7 @@ import { saveEstimate, acceptEstimate, declineEstimate, reopenEstimate, deleteDr
 import { ESTIMATE_STYLE, estimateStatus, todayLondon } from "@/lib/estimates";
 import { formatDate, formatDateTime } from "@/lib/labels";
 import { money } from "@/lib/money";
+import { loadCatalog } from "@/lib/catalog";
 
 export default async function EstimatePage({ params, searchParams }: {
   params: Promise<{ id: string }>; searchParams: Promise<{ error?: string; saved?: string; sent?: string; locked?: string }>;
@@ -20,36 +21,21 @@ export default async function EstimatePage({ params, searchParams }: {
   if (!q) notFound();
   const customer = q.customers as unknown as { id: string; name: string; email: string | null };
 
-  const [{ data: lines }, { data: events }, { data: sites }, { data: price }, { data: jobs }, { data: invoices }, { data: openJobs }, { data: ownItems }] = await Promise.all([
-    supabase.from("quote_lines").select("kind, description, quantity, unit_price, invoice_id, image_path, show_image").eq("quote_id", id).order("sort_order"),
+  const [{ data: lines }, { data: events }, { data: sites }, { data: jobs }, { data: invoices }, { data: openJobs }] = await Promise.all([
+    supabase.from("quote_lines").select("kind, description, quantity, unit_price, invoice_id, image_path, show_image, labour_rate_id").eq("quote_id", id).order("sort_order"),
     supabase.from("quote_events").select("kind, detail, created_at").eq("quote_id", id).order("created_at", { ascending: false }),
     supabase.from("sites").select("id, name, postcode").eq("customer_id", customer.id).order("name"),
-    supabase.from("tradify_price_list").select("description, sell_price_standard").order("description"),
     supabase.from("jobs").select("id, job_number, title, status").eq("quote_id", id),
     supabase.from("invoices").select("id, invoice_number, total, status").eq("quote_id", id).order("created_at"),
     supabase.from("jobs").select("id, job_number, title").eq("customer_id", customer.id).not("status", "in", "(completed,invoiced,cancelled)").order("created_at", { ascending: false }),
-    supabase.from("items").select("name, description, unit_price, image_path").eq("active", true).order("name"),
   ]);
-  // Signed links for item pictures (price list and lines)
-  const picPaths = [...new Set([...(ownItems ?? []).map((i) => i.image_path), ...(lines ?? []).map((l) => l.image_path)].filter(Boolean) as string[])];
-  const { data: picLinks } = picPaths.length ? await supabase.storage.from("item-images").createSignedUrls(picPaths, 3600) : { data: [] };
-  const picUrl = (p: string | null) => (p ? picLinks?.find((x) => x.path === p)?.signedUrl ?? null : null);
+  const { priceList, suppliers, pricing, rates, kits, picUrl } = await loadCatalog(supabase, (lines ?? []).map((l) => l.image_path));
   const initial: Line[] = (lines ?? []).map((l) => {
     const k = (l.kind === "heading" || l.kind === "text" ? l.kind : "item") as Line["kind"];
     return { kind: k, description: l.description ?? "", quantity: k === "item" ? String(Number(l.quantity)) : "", unit_price: k === "item" ? String(Number(l.unit_price)) : "",
-      image_path: l.image_path, image_url: picUrl(l.image_path), show_image: l.show_image };
+      image_path: l.image_path, image_url: picUrl(l.image_path), show_image: l.show_image, labour_rate_id: l.labour_rate_id };
   });
   const locked = (lines ?? []).some((l) => l.invoice_id);
-  const [{ data: supplierRows }, { data: pricingRow }] = await Promise.all([
-    supabase.from("suppliers").select("name").eq("active", true).order("name"),
-    supabase.from("company_settings").select("markup_standard, markup_level2, level2_name").maybeSingle(),
-  ]);
-  const suppliers = (supplierRows ?? []).map((x) => x.name as string);
-  const pricing = { markupStandard: Number(pricingRow?.markup_standard ?? 30), markupLevel2: Number(pricingRow?.markup_level2 ?? 50), level2Name: pricingRow?.level2_name ?? "50%" };
-  const priceList = [
-    ...(ownItems ?? []).map((i) => ({ d: (i.description || i.name) as string, p: Number(i.unit_price) || 0, img: i.image_path, url: picUrl(i.image_path) })),
-    ...(price ?? []).filter((p) => p.description).map((p) => ({ d: p.description as string, p: Number(p.sell_price_standard) || 0 })),
-  ];
   const view = estimateStatus(q);
   const st = ESTIMATE_STYLE[view];
 
@@ -129,7 +115,7 @@ export default async function EstimatePage({ params, searchParams }: {
             <div className="rounded-lg bg-brand-gold-light p-3 text-sm text-brand-gold-dark">
               Part of this estimate has been invoiced, so its lines are locked. Use &quot;Copy to a new estimate&quot; below to make changes.
             </div>
-          ) : <InvoiceLines initial={initial} priceList={priceList} suppliers={suppliers} pricing={pricing} sectionsHint allowImages />}
+          ) : <InvoiceLines initial={initial} priceList={priceList} suppliers={suppliers} pricing={pricing} rates={rates} kits={kits} sectionsHint allowImages />}
           <label className="mt-3 flex items-center gap-2 text-sm">
             <input type="checkbox" name="show_section_subtotals" defaultChecked={q.show_section_subtotals} className="h-5 w-5 accent-brand-green" />
             Show a subtotal under each section on the PDF

@@ -5,8 +5,9 @@ import { useCallback, useMemo, useState } from "react";
 import { Modal } from "@/components/Modal";
 import { ItemForm, type Pricing } from "@/components/ItemForm";
 import type { SavedItem } from "@/app/actions/items";
+import type { Kit, Rate } from "@/lib/catalog";
 
-export type Line = { kind: "item" | "heading" | "text"; description: string; quantity: string; unit_price: string; image_path?: string | null; image_url?: string | null; show_image?: boolean };
+export type Line = { kind: "item" | "heading" | "text"; description: string; quantity: string; unit_price: string; image_path?: string | null; image_url?: string | null; show_image?: boolean; labour_rate_id?: string | null };
 export type PriceItem = { d: string; p: number; img?: string | null; url?: string | null };
 
 const gbp = (n: number) => n.toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -76,9 +77,20 @@ function ItemPicker({ value, onChange, onPick, priceList, onNewItem }: {
 }
 
 /** Editable invoice/estimate lines. Saves as JSON in a hidden field called lines_json. */
-export function InvoiceLines({ initial, priceList, amountPaid = 0, sectionsHint = false, suppliers = [], pricing, allowImages = false }: {
+export function InvoiceLines({ initial, priceList, amountPaid = 0, sectionsHint = false, suppliers = [], pricing, allowImages = false, rates = [], kits = [], forKit = false }: {
   initial: Line[]; priceList: PriceItem[]; amountPaid?: number; sectionsHint?: boolean; suppliers?: string[]; pricing: Pricing; allowImages?: boolean;
+  rates?: Rate[]; kits?: Kit[]; forKit?: boolean;
 }) {
+  const [kitOpen, setKitOpen] = useState(false);
+  const [kitQ, setKitQ] = useState("");
+  const unitWord = (u: string | undefined) => (u === "day" ? "days" : u === "visit" ? "visits" : "hours");
+  const rateOf = (id?: string | null) => rates.find((r) => r.id === id);
+  const addKit = (k: Kit, asOne: boolean) => {
+    setLines((ls) => asOne
+      ? [...ls, { kind: "item", description: [k.name, k.description].filter(Boolean).join("\n"), quantity: "1", unit_price: k.total.toFixed(2) }]
+      : [...ls, ...k.lines.map((l) => ({ kind: "item" as const, description: l.description, quantity: String(l.quantity), unit_price: String(l.unit_price), labour_rate_id: l.labour_rate_id }))]);
+    setKitOpen(false);
+  };
   const [lines, setLines] = useState<Line[]>(initial.length ? initial : [{ kind: "item", description: "", quantity: "1", unit_price: "" }]);
   const [items, setItems] = useState<PriceItem[]>(priceList);
   const [newItem, setNewItem] = useState<{ line: number | null; text: string } | null>(null);
@@ -126,12 +138,23 @@ export function InvoiceLines({ initial, priceList, amountPaid = 0, sectionsHint 
                 placeholder="Note line (no price), e.g. Move kiosks to marquee pole" onChange={(e) => set(i, { description: e.target.value })} />
             ) : (
               <div className="grid grid-cols-12 gap-2">
+                {l.labour_rate_id !== undefined && l.labour_rate_id !== null ? (
+                  <div className="col-span-12 space-y-2 md:col-span-6">
+                    <select className="input font-semibold" value={l.labour_rate_id} aria-label="Time rate"
+                      onChange={(e) => { const r = rateOf(e.target.value); if (r) set(i, { labour_rate_id: r.id, description: r.name, unit_price: String(r.rate) }); }}>
+                      {rates.map((r) => <option key={r.id} value={r.id}>{r.name} – £{gbp(r.rate)}/{r.unit}</option>)}
+                    </select>
+                    <textarea className="input min-h-11 text-sm" rows={Math.min(4, Math.max(1, l.description.split("\n").length))} value={l.description}
+                      onChange={(e) => set(i, { description: e.target.value })} aria-label="Description on the PDF" />
+                  </div>
+                ) : (
                 <ItemPicker value={l.description} priceList={items} onNewItem={(text) => setNewItem({ line: i, text })}
                   onChange={(v) => set(i, { description: v })}
                   onPick={(x) => set(i, { description: x.d, unit_price: String(x.p), image_path: x.img ?? null, image_url: x.url ?? null, show_image: false })} />
-                <input className="input col-span-3 md:col-span-1" inputMode="decimal" value={l.quantity} aria-label="Quantity"
+                )}
+                <input className="input col-span-3 self-start md:col-span-1" inputMode="decimal" value={l.quantity} aria-label="Quantity" title={l.labour_rate_id ? unitWord(rateOf(l.labour_rate_id)?.unit) : "Quantity"}
                   onChange={(e) => set(i, { quantity: e.target.value })} />
-                <input className="input col-span-4 md:col-span-2" inputMode="decimal" value={l.unit_price} placeholder="Unit £" aria-label="Unit price"
+                <input className="input col-span-4 self-start md:col-span-2" inputMode="decimal" value={l.unit_price} placeholder="Unit £" aria-label="Unit price"
                   onChange={(e) => set(i, { unit_price: e.target.value })} />
                 <div className="col-span-5 self-center text-right text-sm font-semibold md:col-span-3">£{gbp(amount(l))}</div>
               </div>
@@ -144,6 +167,7 @@ export function InvoiceLines({ initial, priceList, amountPaid = 0, sectionsHint 
               </label>
             )}
             <div className="mt-1 flex items-center justify-end gap-3 text-xs">
+              {l.labour_rate_id && <span className="mr-auto rounded-full bg-blue-50 px-2 py-0.5 font-semibold text-blue-800">Time · {unitWord(rateOf(l.labour_rate_id)?.unit)}</span>}
               {sectionEnds.has(i) && <span className="mr-auto font-semibold">Section subtotal £{gbp(sectionEnds.get(i)!)}</span>}
               <button type="button" className="text-brand-mute hover:text-brand-green" onClick={() => move(i, -1)}>↑ Up</button>
               <button type="button" className="text-brand-mute hover:text-brand-green" onClick={() => move(i, 1)}>↓ Down</button>
@@ -155,8 +179,13 @@ export function InvoiceLines({ initial, priceList, amountPaid = 0, sectionsHint 
 
       <div className="mt-3 flex flex-wrap gap-2">
         <button type="button" className="btn-outline" onClick={() => setLines((ls) => [...ls, { kind: "item", description: "", quantity: "1", unit_price: "" }])}>+ Add line</button>
-        <button type="button" className="btn-outline" onClick={() => setLines((ls) => [...ls, { kind: "heading", description: "", quantity: "", unit_price: "" }])}>+ Add {sectionsHint ? "section" : "heading"}</button>
-        <button type="button" className="btn-outline" onClick={() => setLines((ls) => [...ls, { kind: "text", description: "", quantity: "", unit_price: "" }])}>+ Add note line</button>
+        {!forKit && <button type="button" className="btn-outline" onClick={() => setLines((ls) => [...ls, { kind: "heading", description: "", quantity: "", unit_price: "" }])}>+ Add {sectionsHint ? "section" : "heading"}</button>}
+        {!forKit && <button type="button" className="btn-outline" onClick={() => setLines((ls) => [...ls, { kind: "text", description: "", quantity: "", unit_price: "" }])}>+ Add note line</button>}
+        <button type="button" className="btn-outline" disabled={!rates.length} onClick={() => {
+          const r = rates[0];
+          if (r) setLines((ls) => [...ls, { kind: "item", description: r.name, quantity: "1", unit_price: String(r.rate), labour_rate_id: r.id }]);
+        }}>+ Add time</button>
+        {!forKit && <button type="button" className="btn-outline" onClick={() => { setKitQ(""); setKitOpen(true); }}>+ Add kit</button>}
         <button type="button" className="btn-outline" onClick={() => setNewItem({ line: null, text: "" })}>+ New item</button>
       </div>
 
@@ -169,8 +198,32 @@ export function InvoiceLines({ initial, priceList, amountPaid = 0, sectionsHint 
             <div className="flex justify-between rounded bg-brand-green px-2 py-1 font-bold text-white"><span>Amount due</span><span>£{gbp(subtotal - amountPaid)}</span></div>
           </>
         )}
-        <p className="text-xs text-brand-mute">Not VAT registered – no VAT added.</p>
+        {!forKit && <p className="text-xs text-brand-mute">Not VAT registered – no VAT added.</p>}
       </div>
+
+      <Modal open={kitOpen} onClose={() => setKitOpen(false)} title="Add a kit">
+        <div className="space-y-3 p-5">
+          {kits.length ? (
+            <>
+              <input className="input" placeholder="Search kits" value={kitQ} onChange={(e) => setKitQ(e.target.value)} />
+              <div className="max-h-[60vh] space-y-2 overflow-auto">
+                {kits.filter((k) => !kitQ || `${k.name} ${k.description ?? ""}`.toLowerCase().includes(kitQ.toLowerCase())).map((k) => (
+                  <div key={k.id} className="rounded-lg border border-brand-line p-3 text-sm">
+                    <div className="flex justify-between gap-2 font-semibold"><span>{k.name}</span><span>£{gbp(k.total)}</span></div>
+                    <ul className="mt-1 text-xs text-brand-mute">
+                      {k.lines.map((l, j) => <li key={j}>{l.quantity} × {l.description.split("\n")[0]} – £{gbp(l.quantity * l.unit_price)}</li>)}
+                    </ul>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <button type="button" className="btn-primary text-sm" onClick={() => addKit(k, false)}>Add as separate lines</button>
+                      <button type="button" className="btn-outline text-sm" onClick={() => addKit(k, true)}>Add as one line</button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </>
+          ) : <p className="text-sm text-brand-mute">No kits yet. Make them on the Price list page (Kits section) – e.g. a door entry kit with the intercom, lock, cable and fitting time.</p>}
+        </div>
+      </Modal>
 
       <Modal open={!!newItem} onClose={() => setNewItem(null)} title="New item for the price list">
         <ItemForm initialText={newItem?.text ?? ""} suppliers={suppliers} pricing={pricing} onSaved={onItemSaved} onCancel={() => setNewItem(null)} />

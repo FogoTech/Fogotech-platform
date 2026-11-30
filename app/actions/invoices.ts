@@ -48,7 +48,7 @@ export async function createInvoice(formData: FormData) {
   redirect(`/office/invoices/${data!.id}`);
 }
 
-type LineIn = { kind?: string; description?: string; quantity?: number | string; unit_price?: number | string };
+type LineIn = { kind?: string; description?: string; quantity?: number | string; unit_price?: number | string; labour_rate_id?: string | null };
 
 export async function saveInvoice(formData: FormData) {
   const { supabase } = await requireProfile(["office"]);
@@ -79,6 +79,7 @@ export async function saveInvoice(formData: FormData) {
       description: String(l.description ?? "").trim(),
       quantity: l.kind === "heading" || l.kind === "text" ? 0 : Number(l.quantity) || 0,
       unit_price: l.kind === "heading" || l.kind === "text" ? 0 : Math.round((Number(l.unit_price) || 0) * 100) / 100,
+      labour_rate_id: l.kind === "heading" || l.kind === "text" ? null : l.labour_rate_id ?? null,
     }))
     .filter((l) => l.description || l.unit_price);
   const del = await supabase.from("invoice_lines").delete().eq("invoice_id", id);
