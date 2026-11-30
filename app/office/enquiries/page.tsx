@@ -4,7 +4,7 @@ import { requireProfile } from "@/lib/auth";
 import { SubmitButton } from "@/components/SubmitButton";
 import { Notice, PageHeader } from "@/components/ui";
 import { formatDateTime } from "@/lib/labels";
-import { ENQUIRY_SERVICES } from "@/lib/site-shared";
+import { EnquiryNeeds } from "@/components/EnquiryNeeds";
 
 const STATUSES = [
   { value: "new", label: "New", cls: "bg-blue-100 text-blue-800" },
@@ -40,7 +40,7 @@ const SOURCES = [
 ];
 
 type Enquiry = {
-  id: string; name: string; phone: string | null; email: string | null; service: string | null; postcode: string | null;
+  id: string; name: string; phone: string | null; email: string | null; service: string | null; work_type: string | null; postcode: string | null;
   message: string; status: string; office_notes: string | null; customer_id: string | null; created_at: string;
   source: string; priority: string; actions: string[]; action_other: string | null;
   actions_done: Record<string, { at: string; by: string }>;
@@ -94,7 +94,8 @@ async function addEnquiry(formData: FormData) {
   const get = (k: string) => String(formData.get(k) ?? "").trim() || null;
   const { data, error } = await supabase.from("enquiries").insert({
     name: get("name"), phone: get("phone"), email: get("email"),
-    service: get("service"), postcode: get("postcode")?.toUpperCase() ?? null,
+    service: formData.getAll("service").map(String).filter(Boolean).join(", ") || null,
+    work_type: get("work_type"), postcode: get("postcode")?.toUpperCase() ?? null,
     message: get("message") ?? "(no details)", source: get("source") ?? "phone",
     created_by: profile.id,
     ...readFollowUp(formData),
@@ -163,7 +164,7 @@ async function bookSiteVisit(formData: FormData) {
   if (!customerId) {
     const { data: c, error } = await supabase.from("customers").insert({
       name: e.name, email: e.email, phone: e.phone, billing_postcode: e.postcode,
-      notes: `From enquiry (${e.service ?? "general"}): ${e.message}`,
+      notes: `From enquiry (${[e.work_type, e.service].filter(Boolean).join(" – ") || "general"}): ${e.message}`,
     }).select("id").single();
     if (error) redirect(`/office/enquiries?error=${encodeURIComponent(error.message)}`);
     customerId = c!.id;
@@ -203,7 +204,7 @@ async function convertToCustomer(formData: FormData) {
   if (!e) redirect("/office/enquiries");
   const { data: c, error } = await supabase.from("customers").insert({
     name: e.name, email: e.email, phone: e.phone, billing_postcode: e.postcode,
-    notes: `From enquiry (${e.service ?? "general"}): ${e.message}`,
+    notes: `From enquiry (${[e.work_type, e.service].filter(Boolean).join(" – ") || "general"}): ${e.message}`,
   }).select("id").single();
   if (error) redirect(`/office/enquiries?error=${encodeURIComponent(error.message)}`);
   await supabase.from("enquiries").update({ status: "converted", customer_id: c!.id }).eq("id", id);
@@ -301,10 +302,7 @@ export default async function Enquiries({ searchParams }: {
           </div>
           <div><label className="label">Phone</label><input className="input" name="phone" type="tel" /></div>
           <div><label className="label">Email</label><input className="input" name="email" type="email" /></div>
-          <div>
-            <label className="label">What do they need?</label>
-            <select className="input" name="service" defaultValue=""><option value="">Choose…</option>{ENQUIRY_SERVICES.map((x) => <option key={x}>{x}</option>)}</select>
-          </div>
+          <div className="space-y-3 md:col-span-2"><EnquiryNeeds /></div>
           <div><label className="label">Postcode</label><input className="input" name="postcode" /></div>
           <div className="md:col-span-2"><label className="label">Details</label><textarea className="input min-h-24" name="message" placeholder="What they asked for" /></div>
           <FollowUpFields idPrefix="new" staff={staff} />
@@ -353,7 +351,7 @@ export default async function Enquiries({ searchParams }: {
                   <div className="text-base font-semibold">{e.name}</div>
                   <div className="text-xs text-stone-500">
                     {formatDateTime(e.created_at)} · {SOURCES.find((x) => x.value === e.source)?.label ?? e.source}
-                    {e.service ? ` · ${e.service}` : ""}{e.postcode ? ` · ${e.postcode}` : ""}
+                    {e.work_type ? ` · ${e.work_type}` : ""}{e.service ? ` · ${e.service}` : ""}{e.postcode ? ` · ${e.postcode}` : ""}
                   </div>
                 </div>
                 <div className="flex gap-1">

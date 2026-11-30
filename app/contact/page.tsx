@@ -5,7 +5,8 @@ import { PageHero } from "@/components/Brand";
 import { SubmitButton } from "@/components/SubmitButton";
 import { Notice } from "@/components/ui";
 import { createClient } from "@/lib/supabase/server";
-import { ENQUIRY_SERVICES, getSettings, whatsappLink } from "@/lib/site";
+import { getSettings, whatsappLink } from "@/lib/site";
+import { EnquiryNeeds } from "@/components/EnquiryNeeds";
 
 export const metadata = { title: "Contact us | FogoTech" };
 
@@ -24,7 +25,9 @@ async function sendEnquiry(formData: FormData) {
   const supabase = await createClient();
   const { error } = await supabase.from("enquiries").insert({
     name: get("name", 120), phone, email,
-    service: get("service", 60), postcode: get("postcode", 12)?.toUpperCase() ?? null,
+    service: formData.getAll("service").map(String).filter(Boolean).join(", ").slice(0, 300) || null,
+    work_type: get("work_type", 40),
+    postcode: get("postcode", 12)?.toUpperCase() ?? null,
     message: get("message", 4000),
   });
   if (error) redirect("/contact?error=Sorry, something went wrong sending your message. Please call or email us instead.");
@@ -106,16 +109,8 @@ export default async function Contact({ searchParams }: { searchParams: Promise<
                 <div><label className="label" htmlFor="phone">Phone</label><input className="input" id="phone" name="phone" type="tel" maxLength={40} autoComplete="tel" /></div>
                 <div><label className="label" htmlFor="email">Email</label><input className="input" id="email" name="email" type="email" maxLength={200} autoComplete="email" /></div>
               </div>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <label className="label" htmlFor="service">What do you need?</label>
-                  <select className="input" id="service" name="service" defaultValue="">
-                    <option value="">Choose…</option>
-                    {ENQUIRY_SERVICES.map((x) => <option key={x}>{x}</option>)}
-                  </select>
-                </div>
-                <div><label className="label" htmlFor="postcode">Postcode</label><input className="input" id="postcode" name="postcode" maxLength={12} autoComplete="postal-code" /></div>
-              </div>
+              <EnquiryNeeds you />
+              <div className="sm:max-w-[50%]"><label className="label" htmlFor="postcode">Postcode</label><input className="input" id="postcode" name="postcode" maxLength={12} autoComplete="postal-code" /></div>
               <div><label className="label" htmlFor="message">Message</label><textarea className="input min-h-36" id="message" name="message" required maxLength={4000} placeholder="Tell us a bit about the property and what you're looking for" /></div>
               <p className="text-xs text-stone-500">We only use your details to reply to your enquiry. See our <a href="/privacy" className="underline">privacy policy</a>.</p>
               <SubmitButton className="btn-primary" pendingText="Sending…">Send message</SubmitButton>

@@ -45,7 +45,7 @@ function signature(s: { phone?: string | null; email?: string | null; address?: 
 
 function enquiryTable(e: Record<string, unknown>) {
   const row = (k: string, v: unknown) => (v ? `<tr><td style="padding:4px 12px 4px 0;color:#78716c">${k}</td><td style="padding:4px 0">${esc(v)}</td></tr>` : "");
-  return `<table style="font-size:14px">${row("Name", e.name)}${row("Phone", e.phone)}${row("Email", e.email)}${row("Service", e.service)}${row("Postcode", e.postcode)}</table>
+  return `<table style="font-size:14px">${row("Name", e.name)}${row("Phone", e.phone)}${row("Email", e.email)}${row("Type of work", e.work_type)}${row("Needs", e.service)}${row("Postcode", e.postcode)}</table>
     <p style="white-space:pre-wrap;background:#f5f5f4;padding:12px;border-radius:8px">${esc(e.message)}</p>`;
 }
 

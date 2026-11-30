@@ -9,7 +9,10 @@ export const GALLERY_CATEGORIES = [
   { value: "other", label: "Other" },
 ] as const;
 
-export const ENQUIRY_SERVICES = ["CCTV", "Intruder alarms", "Access control / door entry", "Network infrastructure", "Wireless AP / WiFi", "Audio", "Visual / screens", "Service or repair", "Something else"];
+export const ENQUIRY_SERVICES = ["CCTV", "Intruder alarms", "Access control / door entry", "Network infrastructure", "Wireless AP / WiFi", "Audio", "Visual / screens", "Something else"];
+
+/** What kind of work the enquiry is for (one choice). */
+export const ENQUIRY_WORK_TYPES = ["New system", "Repair", "Service & maintenance", "Other"];
 
 export function galleryUrl(path: string) {
   return `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/gallery/${path}`;
