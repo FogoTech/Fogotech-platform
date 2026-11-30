@@ -2,6 +2,7 @@ import Link from "next/link";
 import { requireProfile } from "@/lib/auth";
 import { Notice, PageHeader } from "@/components/ui";
 import { SubmitButton } from "@/components/SubmitButton";
+import { CustomerPicker } from "@/components/CustomerPicker";
 import { createEstimate, saveEstimateTerms } from "@/app/actions/estimates";
 import { ESTIMATE_STYLE, estimateStatus, type EstimateView } from "@/lib/estimates";
 import { formatDate } from "@/lib/labels";
@@ -43,14 +44,11 @@ export default async function Estimates({ searchParams }: { searchParams: Promis
         <div className="card"><div className="text-xs text-brand-mute">Sent, awaiting reply</div><div className="text-2xl font-bold">{money(openValue)}</div></div>
         <form action={createEstimate} className="card space-y-2 md:col-span-2">
           <div className="text-sm font-semibold">New estimate</div>
-          <div className="flex flex-wrap gap-2">
-            <select className="input min-w-0 flex-1" name="customer_id" required defaultValue="">
-              <option value="" disabled>Choose customer…</option>
-              {(customers ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
+          <div className="flex flex-wrap items-start gap-2">
+            <CustomerPicker customers={customers ?? []} />
             <SubmitButton className="btn-gold" pendingText="Creating…">Create</SubmitButton>
           </div>
-          <p className="text-xs text-brand-mute">You can also start one from a job or a site page. New customer? Add them under Customers first.</p>
+          <p className="text-xs text-brand-mute">You can also start one from a job or a site page.</p>
         </form>
       </div>
 

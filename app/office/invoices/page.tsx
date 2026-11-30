@@ -2,6 +2,7 @@ import Link from "next/link";
 import { requireProfile } from "@/lib/auth";
 import { Notice, PageHeader } from "@/components/ui";
 import { SubmitButton } from "@/components/SubmitButton";
+import { CustomerPicker } from "@/components/CustomerPicker";
 import { createInvoice } from "@/app/actions/invoices";
 import { STATUS_STYLE, invoiceStatus, type InvoiceStatusView } from "@/lib/invoices";
 import { formatDate } from "@/lib/labels";
@@ -45,10 +46,7 @@ export default async function Invoices({ searchParams }: { searchParams: Promise
         <div className="card"><div className="text-xs text-brand-mute">Overdue</div><div className={`text-2xl font-bold ${overdue > 0 ? "text-red-700" : ""}`}>{money(overdue)}</div></div>
         <form action={createInvoice} className="card space-y-2">
           <div className="text-sm font-semibold">New invoice</div>
-          <select className="input" name="customer_id" required defaultValue="">
-            <option value="" disabled>Choose customer…</option>
-            {(customers ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
+          <CustomerPicker customers={customers ?? []} />
           <SubmitButton className="btn-gold" pendingText="Creating…">Create</SubmitButton>
           <p className="text-xs text-brand-mute">For a job, use &quot;Create invoice&quot; on the job page – it fills everything in.</p>
         </form>
