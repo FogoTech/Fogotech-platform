@@ -9,6 +9,8 @@ import { ACTIVE_STATUSES, formatDate } from "@/lib/labels";
 import { createEstimate } from "@/app/actions/estimates";
 import { money } from "@/lib/money";
 import { AddressFinder } from "@/components/AddressFinder";
+import { SystemList } from "@/components/SystemList";
+import { loadSystems } from "@/lib/site-systems";
 
 async function saveSite(formData: FormData) {
   "use server";
@@ -37,13 +39,14 @@ function siteKeywords(name: string) {
 type OldDoc = { id: string; number: string; date: string | null; total: number; reference: string | null; text: string };
 
 export default async function SiteDetail({ params, searchParams }: {
-  params: Promise<{ id: string }>; searchParams: Promise<{ error?: string; saved?: string }>;
+  params: Promise<{ id: string }>; searchParams: Promise<{ error?: string; saved?: string; system_deleted?: string }>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
   const { supabase } = await requireProfile(["office"]);
   const { data: s } = await supabase.from("sites").select("*, customers(id, name, tradify_customer_id)").eq("id", id).single();
   if (!s) notFound();
+  const systems = await loadSystems(supabase, id);
   const customer = s.customers as unknown as { id: string; name: string; tradify_customer_id: string | null };
 
   const [{ data: jobs }, { data: creds }, { data: tsite }] = await Promise.all([
@@ -126,6 +129,13 @@ export default async function SiteDetail({ params, searchParams }: {
           ) : <div className="text-brand-mute">None recorded.</div>}
         </div>
       </div>
+
+      <div className="mb-3 mt-8 flex items-center justify-between gap-3">
+        <h2 className="text-lg font-semibold">Systems <span className="text-sm font-normal text-brand-mute">({systems.length})</span></h2>
+        <Link href={`/office/sites/${id}/systems/new`} className="btn-outline text-sm">+ Add system</Link>
+      </div>
+      {sp.system_deleted && <Notice tone="success">System deleted.</Notice>}
+      <SystemList systems={systems} hrefFor={(sid) => `/office/sites/${id}/systems/${sid}`} empty="No systems recorded yet. Add what's installed here – CCTV, alarm, door entry, network – with model numbers, photos, wiring notes and manuals." />
 
       <h2 className="mb-3 mt-8 text-lg font-semibold">Open jobs <span className="text-sm font-normal text-brand-mute">({openJobs.length})</span></h2>
       {openJobs.length ? <JobTable jobs={openJobs} hrefBase="/office/jobs" showAssignee />
