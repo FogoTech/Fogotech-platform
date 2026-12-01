@@ -111,7 +111,8 @@ export function CustomerPicker({ customers, name = "customer_id", defaultValue =
           </div>
           {state && !state.ok && <div className="rounded bg-red-50 p-2 text-sm text-red-700 sm:col-span-2">{state.error}</div>}
           <div className="sm:col-span-2"><label className="label">Customer / company name</label><input className="input" name="name" required autoFocus defaultValue={value ? "" : query} key={query} /></div>
-          <div><label className="label">Email</label><input className="input" name="email" type="email" /></div>
+          <div><label className="label">Main email <span className="font-normal text-brand-mute">(reports)</span></label><input className="input" name="email" type="email" /></div>
+          <div><label className="label">Accounts email <span className="font-normal text-brand-mute">(invoices)</span></label><input className="input" name="accounts_email" type="email" placeholder="Blank = same" /></div>
           <div><label className="label">Phone</label><input className="input" name="phone" type="tel" /></div>
           <AddressFinder className="sm:col-span-2" fields={{ line1: "billing_address_line1", line2: "billing_address_line2", town: "billing_town", postcode: "billing_postcode" }} />
           <div className="sm:col-span-2"><label className="label">Address</label><input className="input" name="billing_address_line1" placeholder="Address line 1" /></div>

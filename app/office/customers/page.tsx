@@ -10,7 +10,7 @@ async function addCustomer(formData: FormData) {
   const { supabase } = await requireProfile(["office"]);
   const get = (k: string) => String(formData.get(k) ?? "").trim() || null;
   const { data, error } = await supabase.from("customers").insert({
-    name: get("name"), email: get("email"), phone: get("phone"),
+    name: get("name"), email: get("email"), accounts_email: get("accounts_email"), phone: get("phone"),
     billing_address_line1: get("billing_address_line1"), billing_town: get("billing_town"),
     billing_postcode: get("billing_postcode")?.toUpperCase() ?? null,
   }).select("id").single();
@@ -49,7 +49,8 @@ export default async function Customers({ searchParams }: { searchParams: Promis
       <h2 className="mb-3 mt-8 text-lg font-semibold">Add customer</h2>
       <form action={addCustomer} className="card grid max-w-2xl gap-4 md:grid-cols-2">
         <div className="md:col-span-2"><label className="label">Customer / company name</label><input className="input" name="name" required /></div>
-        <div><label className="label">Email</label><input className="input" name="email" type="email" /></div>
+        <div><label className="label">Main email <span className="font-normal text-brand-mute">(reports, estimates)</span></label><input className="input" name="email" type="email" /></div>
+        <div><label className="label">Accounts email <span className="font-normal text-brand-mute">(invoices – leave blank if the same)</span></label><input className="input" name="accounts_email" type="email" /></div>
         <div><label className="label">Phone</label><input className="input" name="phone" /></div>
         <AddressFinder className="md:col-span-2" fields={{ line1: "billing_address_line1", town: "billing_town", postcode: "billing_postcode" }} />
         <div className="md:col-span-2"><label className="label">Billing address</label><input className="input" name="billing_address_line1" /></div>

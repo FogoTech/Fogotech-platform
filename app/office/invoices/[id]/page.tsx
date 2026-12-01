@@ -22,9 +22,10 @@ export default async function InvoicePage({ params, searchParams }: {
   const sp = await searchParams;
   const { supabase } = await requireProfile(["office"]);
   const { data: inv } = await supabase.from("invoices")
-    .select("*, customers(id, name, email), jobs(id, job_number, title)").eq("id", id).maybeSingle();
+    .select("*, customers(id, name, email, accounts_email), jobs(id, job_number, title)").eq("id", id).maybeSingle();
   if (!inv) notFound();
-  const customer = inv.customers as unknown as { id: string; name: string; email: string | null };
+  const customer = inv.customers as unknown as { id: string; name: string; email: string | null; accounts_email: string | null };
+  const billTo = customer.accounts_email || customer.email || "";
   const job = inv.jobs as unknown as { id: string; job_number: string; title: string } | null;
 
   const [{ data: lines }, { data: payments }, { data: events }, { data: templates }, { data: sites }] = await Promise.all([
@@ -141,7 +142,7 @@ export default async function InvoicePage({ params, searchParams }: {
           <div className="card space-y-3 border-brand-green">
             <div className="font-semibold">{isSent ? `Send the ${docName} again` : `Email the ${docName}`}</div>
             <div><label className="label">To (separate several with commas)</label>
-              <input className="input" name="send_to" defaultValue={inv.sent_to ?? customer.email ?? ""} placeholder="accounts@company.co.uk" /></div>
+              <input className="input" name="send_to" defaultValue={inv.sent_to ?? billTo} placeholder="accounts@company.co.uk" /></div>
             <div><label className="label">Greeting</label><input className="input" name="greeting" defaultValue="Hi," /></div>
             <div><label className="label">Message (optional)</label><textarea className="input min-h-16" name="message" placeholder="Anything to add in the email" /></div>
             <SubmitButton name="intent" value="send" className="btn-gold" pendingText="Sending…">{isSent ? "Save & send again" : `Save & send ${docName}`}</SubmitButton>
@@ -155,7 +156,7 @@ export default async function InvoicePage({ params, searchParams }: {
           <div className="font-semibold">Send a reminder</div>
           <p className="text-xs text-brand-mute">Subject: &quot;REMINDER: {inv.invoice_number} is still outstanding&quot;, with the {docName} attached.</p>
           <div className="grid gap-3 md:grid-cols-2">
-            <div><label className="label">To</label><input className="input" name="send_to" defaultValue={inv.sent_to ?? customer.email ?? ""} /></div>
+            <div><label className="label">To</label><input className="input" name="send_to" defaultValue={inv.sent_to ?? billTo} /></div>
             <div><label className="label">Greeting</label><input className="input" name="greeting" defaultValue="Hi," /></div>
           </div>
           <SubmitButton className="btn-outline" pendingText="Sending…">Send reminder</SubmitButton>

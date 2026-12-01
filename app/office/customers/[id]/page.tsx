@@ -9,6 +9,25 @@ import { formatDate, formatDateTime } from "@/lib/labels";
 import { money } from "@/lib/money";
 import { AddressFinder } from "@/components/AddressFinder";
 
+async function updateCustomer(formData: FormData) {
+  "use server";
+  const { supabase } = await requireProfile(["office"]);
+  const id = String(formData.get("id"));
+  const get = (k: string) => String(formData.get(k) ?? "").trim() || null;
+  const name = get("name");
+  if (!name) redirect(`/office/customers/${id}?error=${encodeURIComponent("Please enter the customer's name.")}`);
+  const email = get("email")?.toLowerCase() ?? null;
+  let accounts = get("accounts_email")?.toLowerCase() ?? null;
+  if (accounts && accounts === email) accounts = null; // same as main – keep one
+  const { error } = await supabase.from("customers").update({
+    name, email, accounts_email: accounts, phone: get("phone"),
+    billing_address_line1: get("billing_address_line1"), billing_address_line2: get("billing_address_line2"),
+    billing_town: get("billing_town"), billing_postcode: get("billing_postcode")?.toUpperCase() ?? null,
+  }).eq("id", id);
+  if (error) redirect(`/office/customers/${id}?error=${encodeURIComponent(error.message)}`);
+  redirect(`/office/customers/${id}?saved=1`);
+}
+
 async function addSite(formData: FormData) {
   "use server";
   const { supabase } = await requireProfile(["office"]);
@@ -194,10 +213,31 @@ export default async function CustomerDetail({ params, searchParams }: {
     <>
       <PageHeader title={c.name} action={<Link href={`/office/jobs/new?customer=${id}`} className="btn-gold">+ New job</Link>} />
       {sp.error && <Notice tone="error">{sp.error}</Notice>}
+      {sp.saved && <Notice tone="success">Customer details saved.</Notice>}
       <div className="grid gap-4 md:grid-cols-2">
-        <div className="card text-sm">
-          <div>{c.email || "No email"} · {c.phone || "No phone"}</div>
-          <div className="mt-1 text-stone-600">{[c.billing_address_line1, c.billing_town, c.billing_postcode].filter(Boolean).join(", ")}</div>
+        <div className="card space-y-1 text-sm">
+          <div><span className="text-brand-mute">Main email (reports, estimates): </span>{c.email || c.accounts_email || <span className="text-brand-mute">none</span>}</div>
+          <div><span className="text-brand-mute">Accounts email (invoices): </span>{c.accounts_email || (c.email ? <span>{c.email} <span className="text-brand-mute">(same)</span></span> : <span className="text-brand-mute">none</span>)}</div>
+          <div><span className="text-brand-mute">Phone: </span>{c.phone || "—"}</div>
+          <div className="text-stone-600">{[c.billing_address_line1, c.billing_address_line2, c.billing_town, c.billing_postcode].filter(Boolean).join(", ")}</div>
+          <details className="pt-2">
+            <summary className="cursor-pointer font-semibold text-brand-green">Edit details</summary>
+            <form action={updateCustomer} className="mt-3 grid gap-3 sm:grid-cols-2">
+              <input type="hidden" name="id" value={id} />
+              <div className="sm:col-span-2"><label className="label">Customer / company name</label><input className="input" name="name" required defaultValue={c.name} /></div>
+              <div><label className="label">Main email</label><input className="input" name="email" type="email" defaultValue={c.email ?? ""} />
+                <p className="mt-1 text-xs text-brand-mute">Reports and estimates go here.</p></div>
+              <div><label className="label">Accounts email</label><input className="input" name="accounts_email" type="email" defaultValue={c.accounts_email ?? ""} placeholder="Blank = same as main" />
+                <p className="mt-1 text-xs text-brand-mute">Invoices and pro-formas go here.</p></div>
+              <div><label className="label">Phone</label><input className="input" name="phone" type="tel" defaultValue={c.phone ?? ""} /></div>
+              <AddressFinder className="sm:col-span-2" fields={{ line1: "billing_address_line1", line2: "billing_address_line2", town: "billing_town", postcode: "billing_postcode" }} />
+              <div className="sm:col-span-2"><label className="label">Billing address</label><input className="input" name="billing_address_line1" defaultValue={c.billing_address_line1 ?? ""} placeholder="Address line 1" /></div>
+              <div className="sm:col-span-2"><input className="input" name="billing_address_line2" defaultValue={c.billing_address_line2 ?? ""} placeholder="Address line 2 (optional)" /></div>
+              <div><label className="label">Town</label><input className="input" name="billing_town" defaultValue={c.billing_town ?? ""} /></div>
+              <div><label className="label">Postcode</label><input className="input" name="billing_postcode" defaultValue={c.billing_postcode ?? ""} /></div>
+              <div className="sm:col-span-2"><SubmitButton className="btn-primary">Save details</SubmitButton></div>
+            </form>
+          </details>
         </div>
         <div className="card text-sm">
           <div className="mb-1 font-semibold">Portal logins</div>

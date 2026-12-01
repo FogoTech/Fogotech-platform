@@ -19,9 +19,9 @@ export default async function EstimatePage({ params, searchParams }: {
   const { id } = await params;
   const sp = await searchParams;
   const { supabase } = await requireProfile(["office"]);
-  const { data: q } = await supabase.from("quotes").select("*, customers(id, name, email)").eq("id", id).maybeSingle();
+  const { data: q } = await supabase.from("quotes").select("*, customers(id, name, email, accounts_email)").eq("id", id).maybeSingle();
   if (!q) notFound();
-  const customer = q.customers as unknown as { id: string; name: string; email: string | null };
+  const customer = q.customers as unknown as { id: string; name: string; email: string | null; accounts_email: string | null };
 
   const [{ data: lines }, { data: events }, { data: sites }, { data: jobs }, { data: invoices }, { data: openJobs }] = await Promise.all([
     supabase.from("quote_lines").select("kind, description, quantity, unit_price, invoice_id, image_path, show_image, labour_rate_id, optional, optional_label").eq("quote_id", id).order("sort_order"),
@@ -169,7 +169,7 @@ export default async function EstimatePage({ params, searchParams }: {
         <div className="card space-y-3 border-brand-green">
           <div className="font-semibold">{q.sent_at ? "Send the estimate again" : "Email the estimate"}</div>
           <div><label className="label">To (separate several with commas)</label>
-            <input className="input" name="send_to" defaultValue={q.sent_to ?? customer.email ?? ""} placeholder="name@company.co.uk" /></div>
+            <input className="input" name="send_to" defaultValue={q.sent_to ?? customer.email ?? customer.accounts_email ?? ""} placeholder="name@company.co.uk" /></div>
           <div><label className="label">Greeting</label><input className="input" name="greeting" defaultValue="Hi," /></div>
           <div><label className="label">Message (optional)</label><textarea className="input min-h-16" name="message" placeholder="Anything to add in the email" /></div>
           <SubmitButton name="intent" value="send" className="btn-gold" pendingText="Sending…">{q.sent_at ? "Save & send again" : "Save & send estimate"}</SubmitButton>

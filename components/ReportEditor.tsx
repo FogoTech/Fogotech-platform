@@ -19,9 +19,9 @@ export async function ReportEditor({ id, sp }: { id: string; sp: { error?: strin
   const { supabase, profile } = await requireProfile(["office", "engineer"]);
   const base = profile.role === "office" ? "office" : "engineer";
   const { data: r } = await supabase.from("job_reports")
-    .select("*, jobs(id, job_number, title, customer_id, customers(name, email), sites(name, postcode))").eq("id", id).maybeSingle();
+    .select("*, jobs(id, job_number, title, customer_id, customers(name, email, accounts_email), sites(name, postcode))").eq("id", id).maybeSingle();
   if (!r) notFound();
-  const job = r.jobs as unknown as { id: string; job_number: string; title: string; customer_id: string; customers: { name: string; email: string | null } | null; sites: { name: string; postcode: string | null } | null };
+  const job = r.jobs as unknown as { id: string; job_number: string; title: string; customer_id: string; customers: { name: string; email: string | null; accounts_email: string | null } | null; sites: { name: string; postcode: string | null } | null };
 
   const [{ data: photos }, { data: chosen }] = await Promise.all([
     supabase.from("job_photos").select("id, storage_path, caption, stage, created_at").eq("job_id", job.id).order("created_at"),
@@ -119,7 +119,7 @@ export async function ReportEditor({ id, sp }: { id: string; sp: { error?: strin
         <div className="card space-y-3 border-brand-green">
           <div className="font-semibold">Email the report</div>
           <div><label className="label">To (separate several with commas)</label>
-            <input className="input" name="send_to" type="text" defaultValue={r.sent_to ?? job.customers?.email ?? ""} placeholder="name@company.co.uk" /></div>
+            <input className="input" name="send_to" type="text" defaultValue={r.sent_to ?? job.customers?.email ?? job.customers?.accounts_email ?? ""} placeholder="name@company.co.uk" /></div>
           <div><label className="label">Greeting</label><input className="input" name="greeting" defaultValue="Hi," /></div>
           <div><label className="label">Message (optional)</label><textarea className="input min-h-20" name="message" placeholder="Anything to add in the email" /></div>
           <p className="text-xs text-brand-mute">The PDF is attached, the office gets a copy, and a note is added to the job.</p>

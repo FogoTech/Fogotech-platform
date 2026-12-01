@@ -13,7 +13,7 @@ export async function quickAddCustomer(_prev: QuickCustomerResult, formData: For
   const postcode = get("billing_postcode")?.toUpperCase() ?? null;
 
   const { data, error } = await supabase.from("customers").insert({
-    name, email: get("email"), phone: get("phone"),
+    name, email: get("email"), accounts_email: get("accounts_email"), phone: get("phone"),
     billing_address_line1: get("billing_address_line1"), billing_address_line2: get("billing_address_line2"),
     billing_town: get("billing_town"), billing_postcode: postcode,
   }).select("id, name").single();
