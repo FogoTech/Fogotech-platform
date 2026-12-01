@@ -38,11 +38,11 @@ export function AppRuntime({ lockOn }: { lockOn: boolean }) {
     const onVis = () => {
       if (document.visibilityState === "hidden") { hiddenAt = Date.now(); return; }
       if (hiddenAt && Date.now() - hiddenAt >= minutes() * 60_000) toUnlock();
-      else refreshUnlock().then((r) => { if (!r.ok) toUnlock(); });
+      else refreshUnlock().then((r) => { if (!r.ok) toUnlock(); }).catch(toUnlock);
     };
     document.addEventListener("visibilitychange", onVis);
     const t = setInterval(() => {
-      if (document.visibilityState === "visible") refreshUnlock().then((r) => { if (!r.ok) toUnlock(); });
+      if (document.visibilityState === "visible") refreshUnlock().then((r) => { if (!r.ok) toUnlock(); }).catch(toUnlock);
     }, 8 * 60_000);
     return () => { document.removeEventListener("visibilitychange", onVis); clearInterval(t); };
   }, [lockOn]);
