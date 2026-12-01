@@ -1,6 +1,10 @@
 import Link from "next/link";
+import { cookies } from "next/headers";
 import { Logo } from "@/components/Logo";
 import { NavLinks, type NavItem } from "@/components/NavLinks";
+import { MobileNav, type Tab } from "@/components/MobileNav";
+import { AppRuntime } from "@/components/AppRuntime";
+import { LOCK_COOKIE } from "@/lib/applock";
 import type { Profile } from "@/lib/auth";
 
 const NAV: Record<Profile["role"], NavItem[]> = {
@@ -29,33 +33,68 @@ const NAV: Record<Profile["role"], NavItem[]> = {
   engineer: [{ href: "/engineer", label: "My jobs", icon: "🛠️" }],
 };
 
-const ROLE_LABEL = { customer: "Client portal", office: "Office", engineer: "Engineer" };
+// Bottom tabs on phones (everything else is under "More")
+const TABS: Record<Profile["role"], Tab[]> = {
+  office: [
+    { href: "/office", label: "Home", icon: "home" },
+    { href: "/office/customers", label: "Customers", icon: "users" },
+    { href: "/office/estimates", label: "Estimates", icon: "estimate" },
+    { href: "/office/invoices", label: "Invoices", icon: "invoice" },
+  ],
+  customer: [
+    { href: "/customer", label: "Home", icon: "home" },
+    { href: "/customer/new-job", label: "Log a job", icon: "plus" },
+    { href: "/customer/sites", label: "Sites", icon: "pin" },
+    { href: "/customer/logins", label: "Logins", icon: "key" },
+  ],
+  engineer: [{ href: "/engineer", label: "My jobs", icon: "wrench" }],
+};
 
-export function PortalShell({ profile, children }: { profile: Profile; children: React.ReactNode }) {
+const ACCOUNT: NavItem[] = [
+  { href: "/account/app", label: "App & unlock", icon: "📱" },
+  { href: "/account/password", label: "Change password", icon: "🔒" },
+];
+
+const ROLE_LABEL = { customer: "Client portal", office: "Office", engineer: "Engineer" };
+const ROOT = { customer: "/customer", office: "/office", engineer: "/engineer" };
+
+export async function PortalShell({ profile, children }: { profile: Profile; children: React.ReactNode }) {
+  const tabs = TABS[profile.role];
+  const more = [...NAV[profile.role].filter((n) => !tabs.some((t) => t.href === n.href)), ...ACCOUNT];
+  const locked = !!(await cookies()).get(LOCK_COOKIE)?.value;
   return (
     <div className="min-h-screen md:flex">
-      <aside className="border-b border-brand-line bg-white md:fixed md:inset-y-0 md:flex md:w-64 md:flex-col md:border-b-0 md:border-r">
-        <div className="flex items-center justify-between px-4 py-3 md:px-5 md:py-5">
+      <AppRuntime lockOn={locked} />
+      {/* Phone: slim top bar */}
+      <header className="sticky top-0 z-30 border-b border-brand-line bg-white/95 backdrop-blur md:hidden" style={{ paddingTop: "env(safe-area-inset-top)" }}>
+        <div className="flex items-center justify-between px-4 py-2.5">
           <Link href="/dashboard"><Logo size="sm" /></Link>
-          <span className="rounded-full bg-brand-gold-light px-2.5 py-0.5 text-xs font-semibold text-brand-gold-dark md:hidden">{ROLE_LABEL[profile.role]}</span>
+          <span className="rounded-full bg-brand-gold-light px-2.5 py-0.5 text-xs font-semibold text-brand-gold-dark">{ROLE_LABEL[profile.role]}</span>
         </div>
-        <nav className="flex gap-1 overflow-x-auto px-3 pb-3 md:flex-1 md:flex-col md:overflow-visible">
+      </header>
+      {/* Larger screens: sidebar */}
+      <aside className="hidden border-r border-brand-line bg-white md:fixed md:inset-y-0 md:flex md:w-64 md:flex-col">
+        <div className="px-5 py-5">
+          <Link href="/dashboard"><Logo size="sm" /></Link>
+        </div>
+        <nav className="flex flex-1 flex-col gap-1 overflow-y-auto px-3 pb-3">
           <NavLinks items={NAV[profile.role]} />
         </nav>
-        <div className="hidden border-t border-brand-line px-5 py-4 text-sm md:block">
+        <div className="border-t border-brand-line px-5 py-4 text-sm">
           <div className="text-xs font-semibold uppercase tracking-wide text-brand-gold-dark">{ROLE_LABEL[profile.role]}</div>
           <div className="truncate">{profile.full_name || profile.email}</div>
-          <form action="/auth/signout" method="post">
-            <button className="mt-2 text-brand-mute hover:text-brand-green-dark">Sign out</button>
-          </form>
+          <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-brand-mute">
+            <Link href="/account/app" className="hover:text-brand-green-dark">App &amp; unlock</Link>
+            <form action="/auth/signout" method="post">
+              <button className="hover:text-brand-green-dark">Sign out</button>
+            </form>
+          </div>
         </div>
       </aside>
-      <main className="flex-1 px-4 py-6 md:ml-64 md:px-10 md:py-8">
+      <main className="flex-1 px-4 pb-28 pt-5 md:ml-64 md:px-10 md:py-8">
         <div className="mx-auto max-w-5xl">{children}</div>
-        <form action="/auth/signout" method="post" className="mt-10 md:hidden">
-          <button className="text-sm text-brand-mute underline">Sign out</button>
-        </form>
       </main>
+      <MobileNav tabs={tabs} more={more} root={ROOT[profile.role]} name={profile.full_name || profile.email || ""} roleLabel={ROLE_LABEL[profile.role]} />
     </div>
   );
 }

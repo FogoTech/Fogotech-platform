@@ -1,8 +1,12 @@
+import { appMetadata, appViewport } from "@/lib/app-meta";
 import Link from "next/link";
 import { Logo } from "@/components/Logo";
 import { Notice } from "@/components/ui";
 import { signIn, signUp, resetPassword } from "./actions";
 import { SubmitButton } from "@/components/SubmitButton";
+
+export const metadata = appMetadata;
+export const viewport = appViewport;
 
 const MESSAGES: Record<string, string> = {
   "check-email": "Check your email to confirm your account, then sign in.",

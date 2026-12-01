@@ -1,8 +1,12 @@
+import { appMetadata, appViewport } from "@/lib/app-meta";
 import { redirect } from "next/navigation";
 import { Logo } from "@/components/Logo";
 import { Notice } from "@/components/ui";
 import { createClient } from "@/lib/supabase/server";
 import { SubmitButton } from "@/components/SubmitButton";
+
+export const metadata = appMetadata;
+export const viewport = appViewport;
 
 async function updatePassword(formData: FormData) {
   "use server";

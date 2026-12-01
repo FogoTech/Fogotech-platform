@@ -1,7 +1,8 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { LOCK_COOKIE, UNLOCK_COOKIE, isUnlocked } from "@/lib/applock";
 
-const PROTECTED = ["/dashboard", "/office", "/engineer", "/customer"];
+const PROTECTED = ["/dashboard", "/office", "/engineer", "/customer", "/account", "/pending", "/reports", "/invoices", "/estimates"];
 
 export async function proxy(request: NextRequest) {
   // portal.fogotech.co.uk goes straight to the login / dashboard
@@ -39,6 +40,18 @@ export async function proxy(request: NextRequest) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     return NextResponse.redirect(url);
+  }
+
+  // App lock: this phone has the lock on and it isn't unlocked → unlock screen
+  const device = request.cookies.get(LOCK_COOKIE)?.value;
+  if (signedIn && device && PROTECTED.some((p) => path === p || path.startsWith(p + "/"))) {
+    const uid = String(data!.claims.sub);
+    if (!(await isUnlocked(device, request.cookies.get(UNLOCK_COOKIE)?.value, uid))) {
+      const url = request.nextUrl.clone();
+      url.pathname = "/unlock";
+      url.search = `?next=${encodeURIComponent(path + request.nextUrl.search)}`;
+      return NextResponse.redirect(url, 303);
+    }
   }
 
   return response;

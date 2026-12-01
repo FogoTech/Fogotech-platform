@@ -1,7 +1,11 @@
+import { appMetadata, appViewport } from "@/lib/app-meta";
 import { Logo } from "@/components/Logo";
 import { requireProfile } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { SubmitButton } from "@/components/SubmitButton";
+
+export const metadata = appMetadata;
+export const viewport = appViewport;
 
 export default async function Pending() {
   const { profile } = await requireProfile();
