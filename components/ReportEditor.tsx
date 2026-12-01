@@ -37,7 +37,8 @@ export async function ReportEditor({ id, sp }: { id: string; sp: { error?: strin
 
   return (
     <>
-      <Link href={`/${base}/jobs/${job.id}`} className="mb-2 inline-block text-sm text-brand-green hover:underline">← {job.job_number} {job.title}</Link>
+      <div className="mb-2"><Link href={`/${base}/jobs/${job.id}#reports`} className="btn-outline px-3 py-1.5">← Back to job {job.job_number}</Link></div>
+      <div className="mb-2 truncate text-sm text-brand-mute">{job.title}</div>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-brand-green-dark">Call-out report {r.report_number}</h1>
@@ -49,7 +50,7 @@ export async function ReportEditor({ id, sp }: { id: string; sp: { error?: strin
       </div>
       {sp.error && <Notice tone="error">{sp.error}</Notice>}
       {sp.saved && <Notice tone="success">Saved.</Notice>}
-      {sp.sent && <Notice tone="success">Report emailed to {r.sent_to}. A copy went to the office inbox.</Notice>}
+      {sp.sent && <Notice tone="success">Report emailed to {r.sent_to}. A copy went to the office inbox. <Link href={`/${base}/jobs/${job.id}#reports`} className="font-semibold underline">Back to the job</Link></Notice>}
 
       <div className="mb-4">
         <JobPhotoUploader jobId={job.id} userId={profile.id} stages={["request", "in_progress", "completed"]}
@@ -111,6 +112,7 @@ export async function ReportEditor({ id, sp }: { id: string; sp: { error?: strin
 
         <div className="flex flex-wrap gap-2">
           <SubmitButton name="intent" value="save">Save</SubmitButton>
+          <SubmitButton name="intent" value="job" className="btn-outline" pendingText="Saving…">Save &amp; return to job</SubmitButton>
           <SubmitButton name="intent" value="preview" className="btn-outline" pendingText="Building PDF…">Save &amp; preview PDF</SubmitButton>
         </div>
 
@@ -131,6 +133,7 @@ export async function ReportEditor({ id, sp }: { id: string; sp: { error?: strin
           <SubmitButton className="text-sm text-red-700 underline" pendingText="Deleting…">Delete this draft</SubmitButton>
         </form>
       )}
+      <div className="mt-6"><Link href={`/${base}/jobs/${job.id}#reports`} className="btn-outline px-3 py-1.5">← Back to job {job.job_number}</Link></div>
     </>
   );
 }

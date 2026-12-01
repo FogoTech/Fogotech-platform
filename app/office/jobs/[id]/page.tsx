@@ -232,7 +232,8 @@ export default async function OfficeJob({ params, searchParams }: {
         </div>
       </div>
 
-      <h2 className="mb-3 mt-8 text-lg font-semibold">Reports</h2>
+      <h2 id="reports" className="mb-3 mt-8 scroll-mt-20 text-lg font-semibold">Reports</h2>
+      {sp.report_saved && <Notice tone="success">Report saved.</Notice>}
       <JobReports jobId={job.id} />
 
       <h2 className="mb-3 mt-8 text-lg font-semibold">Notes</h2>

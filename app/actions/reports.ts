@@ -62,6 +62,10 @@ export async function saveReport(formData: FormData) {
   }
 
   if (intent === "preview") redirect(`/reports/${id}/pdf`);
+  if (intent === "job") {
+    const { data: rep } = await supabase.from("job_reports").select("job_id").eq("id", id).single();
+    if (rep) redirect(`/${base}/jobs/${rep.job_id}?report_saved=1#reports`);
+  }
   if (intent === "send") {
     const { error: fnError } = await supabase.functions.invoke("job-report", {
       body: { report_id: id, action: "send", to: get("send_to"), greeting: get("greeting"), message: get("message") },
