@@ -164,6 +164,19 @@ Deno.serve(async (req) => {
       }));
     }
 
+    if (type === "event_assigned") {
+      const { data: e } = await db.from("calendar_events").select("id, title, starts_at, ends_at, all_day, assigned_to").eq("id", id).maybeSingle();
+      if (!e || !e.assigned_to || e.assigned_to !== b.user || new Date(e.starts_at).getTime() !== new Date(b.start).getTime()) return Response.json({ skipped: true });
+      if (!(await claim(`event:${id}:${e.assigned_to}:${e.starts_at}`)) || !(await wants(e.assigned_to, "jobs"))) return Response.json({ skipped: true });
+      const { data: who } = await db.from("profiles").select("role").eq("id", e.assigned_to).maybeSingle();
+      const day = new Date(e.starts_at).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "Europe/London" });
+      return Response.json(await deliver([e.assigned_to], {
+        title: `On your schedule: ${e.title}`,
+        body: e.all_day ? `${day} · all day` : when(e.starts_at),
+        url: who?.role === "office" ? `/office/schedule/events/${id}` : `/engineer/schedule/events/${id}`, tag: `event-${id}`,
+      }));
+    }
+
     if (type === "job_logged") {
       const { data: j } = await db.from("jobs").select("id, job_number, title, created_at, created_by, customers(name), sites(name)").eq("id", id).maybeSingle();
       if (!j || !recent(j.created_at) || !(await claim(`job_logged:${id}`))) return Response.json({ skipped: true });

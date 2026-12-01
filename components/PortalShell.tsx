@@ -17,6 +17,7 @@ const NAV: Record<Profile["role"], NavItem[]> = {
   ],
   office: [
     { href: "/office", label: "Dashboard", icon: "🏠" },
+    { href: "/office/schedule", label: "Schedule", icon: "📅" },
     { href: "/office/jobs/new", label: "New job", icon: "➕" },
     { href: "/office/enquiries", label: "Enquiries", icon: "📩" },
     { href: "/office/customers", label: "Customers", icon: "👥" },
@@ -30,16 +31,26 @@ const NAV: Record<Profile["role"], NavItem[]> = {
     { href: "/office/gallery", label: "Website gallery", icon: "🖼️" },
     { href: "/office/settings", label: "Website & email settings", icon: "⚙️" },
   ],
-  engineer: [{ href: "/engineer", label: "My jobs", icon: "🛠️" }],
+  engineer: [
+    { href: "/engineer", label: "My jobs", icon: "🛠️" },
+    { href: "/engineer/schedule", label: "My schedule", icon: "📅" },
+  ],
 };
+
+const SALES: NavItem[] = [
+  { href: "/office/estimates", label: "Estimates", icon: "📝" },
+  { href: "/office/invoices", label: "Invoices", icon: "💷" },
+  { href: "/office/invoices?f=proforma", label: "Pro-formas", icon: "🧾" },
+  { href: "/office/price-list", label: "Price list", icon: "🏷️" },
+];
 
 // Bottom tabs on phones (everything else is under "More")
 const TABS: Record<Profile["role"], Tab[]> = {
   office: [
-    { href: "/office", label: "Home", icon: "home" },
-    { href: "/office/customers", label: "Customers", icon: "users" },
-    { href: "/office/estimates", label: "Estimates", icon: "estimate" },
-    { href: "/office/invoices", label: "Invoices", icon: "invoice" },
+    { href: "/office", label: "Dashboard", icon: "home" },
+    { href: "/office/enquiries", label: "Enquiries", icon: "inbox" },
+    { href: "/office/schedule", label: "Schedule", icon: "calendar" },
+    { href: "#sales", label: "Sales", icon: "sales", sheet: SALES },
   ],
   customer: [
     { href: "/customer", label: "Home", icon: "home" },
@@ -47,7 +58,10 @@ const TABS: Record<Profile["role"], Tab[]> = {
     { href: "/customer/sites", label: "Sites", icon: "pin" },
     { href: "/customer/logins", label: "Logins", icon: "key" },
   ],
-  engineer: [{ href: "/engineer", label: "My jobs", icon: "wrench" }],
+  engineer: [
+    { href: "/engineer", label: "My jobs", icon: "wrench" },
+    { href: "/engineer/schedule", label: "Schedule", icon: "calendar" },
+  ],
 };
 
 const ACCOUNT: NavItem[] = [
@@ -60,7 +74,8 @@ const ROOT = { customer: "/customer", office: "/office", engineer: "/engineer" }
 
 export async function PortalShell({ profile, children }: { profile: Profile; children: React.ReactNode }) {
   const tabs = TABS[profile.role];
-  const more = [...NAV[profile.role].filter((n) => !tabs.some((t) => t.href === n.href)), ...ACCOUNT];
+  const inTabs = (href: string) => tabs.some((t) => t.href === href || t.sheet?.some((x) => x.href === href));
+  const more = [...NAV[profile.role].filter((n) => !inTabs(n.href)), ...ACCOUNT];
   const locked = !!(await cookies()).get(LOCK_COOKIE)?.value;
   return (
     <div className="min-h-screen md:flex">

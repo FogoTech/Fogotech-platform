@@ -151,7 +151,7 @@ export default async function OfficeJob({ params, searchParams }: {
         </div>
       </div>
 
-      <form action={updateJob} className="card space-y-4">
+      <form action={updateJob} id="schedule" className="card scroll-mt-20 space-y-4">
         <input type="hidden" name="id" value={job.id} />
         {sp.overlap && (
           <div className="rounded-lg border border-orange-300 bg-orange-50 p-4 text-sm text-orange-900">
