@@ -39,8 +39,9 @@ export type Item = {
 
 /** Staff who can be put on the schedule, each with a colour. */
 export async function schedulePeople(supabase: DB): Promise<Person[]> {
-  const { data } = await supabase.from("profiles").select("id, full_name, email, role").in("role", ["engineer", "office"]).eq("active", true).order("full_name");
-  const rows = (data ?? []).sort((a, b) => (a.role === b.role ? 0 : a.role === "engineer" ? -1 : 1));
+  const { data } = await supabase.from("profiles").select("id, full_name, email, role, is_engineer").in("role", ["engineer", "office"]).eq("active", true).order("full_name");
+  const doesJobs = (p: { role: string; is_engineer: boolean | null }) => p.role === "engineer" || !!p.is_engineer;
+  const rows = (data ?? []).sort((a, b) => Number(doesJobs(b)) - Number(doesJobs(a)));
   return rows.map((p, i) => ({ id: p.id, name: p.full_name || p.email || "Unnamed", role: p.role, colour: PALETTE[i % PALETTE.length] }));
 }
 

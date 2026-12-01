@@ -10,6 +10,7 @@ export type Profile = {
   role: Role;
   customer_id: string | null;
   is_subcontractor: boolean;
+  is_engineer?: boolean;
   active: boolean;
 };
 
@@ -22,7 +23,7 @@ export async function requireProfile(allowed?: Role[]) {
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("id, email, full_name, role, customer_id, is_subcontractor, active")
+    .select("id, email, full_name, role, customer_id, is_subcontractor, is_engineer, active")
     .eq("id", userId)
     .single<Profile>();
 

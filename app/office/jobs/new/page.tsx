@@ -41,7 +41,7 @@ export default async function NewOfficeJob({ searchParams }: { searchParams: Pro
   const sp = await searchParams;
   const { supabase } = await requireProfile(["office"]);
   const { data: customers } = await supabase.from("customers").select("id, name, sites(id, name, postcode)").order("name");
-  const { data: engineers } = await supabase.from("profiles").select("id, full_name, email, is_subcontractor").eq("role", "engineer").eq("active", true).order("full_name");
+  const { data: engineers } = await supabase.from("profiles").select("id, full_name, email, is_subcontractor").or("role.eq.engineer,and(role.eq.office,is_engineer.eq.true)").eq("active", true).order("full_name");
   const start = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(sp.start ?? "") ? sp.start! : "";
   const endDefault = start ? `${start.slice(0, 11)}${String(Math.min(23, Number(start.slice(11, 13)) + 2)).padStart(2, "0")}${start.slice(13)}` : "";
   const siteOwner = sp.site ? customers?.find((c) => (c.sites ?? []).some((s: { id: string }) => s.id === sp.site)) : undefined;

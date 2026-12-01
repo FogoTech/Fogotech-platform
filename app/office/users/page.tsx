@@ -14,6 +14,7 @@ async function updateUser(formData: FormData) {
     role,
     customer_id: role === "customer" ? String(formData.get("customer_id") || "") || null : null,
     is_subcontractor: role === "engineer" && formData.get("is_subcontractor") === "on",
+    is_engineer: role === "office" && formData.get("is_engineer") === "on",
     company_name: String(formData.get("company_name") ?? "").trim() || null,
     active: formData.get("active") === "on",
   }).eq("id", id);
@@ -38,7 +39,8 @@ export default async function Users({ searchParams }: { searchParams: Promise<{ 
       {pending.length > 0 && <Notice>{pending.length} new sign-up{pending.length > 1 ? "s" : ""} waiting to be linked to a customer or given a role.</Notice>}
       <p className="mb-4 text-sm text-stone-600">
         People create their own login on the sign-in page. Then set them here as office, engineer (including
-        sub-contractors) or link them to a customer.
+        sub-contractors) or link them to a customer. Office staff who also go out on jobs: choose Office and tick
+        &quot;also works as an engineer&quot; – they can then be given jobs like an engineer.
       </p>
       <div className="space-y-3">
         {(users ?? []).map((u) => (
@@ -65,6 +67,7 @@ export default async function Users({ searchParams }: { searchParams: Promise<{ 
             </div>
             <div className="space-y-1">
               <label className="flex items-center gap-2"><input type="checkbox" name="is_subcontractor" defaultChecked={u.is_subcontractor} /> Sub-contractor</label>
+              <label className="flex items-center gap-2" title="Office staff who also go out on jobs"><input type="checkbox" name="is_engineer" defaultChecked={u.is_engineer} /> Office – also works as an engineer</label>
               <label className="flex items-center gap-2"><input type="checkbox" name="active" defaultChecked={u.active} /> Active</label>
               <SubmitButton className="btn-outline w-full">Save</SubmitButton>
             </div>

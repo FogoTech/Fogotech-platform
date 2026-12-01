@@ -107,7 +107,7 @@ export default async function OfficeJob({ params, searchParams }: {
     .eq("id", id).single();
   if (!job) notFound();
   const [{ data: engineers }, { data: notes }, { data: expenses }, { data: customerSites }] = await Promise.all([
-    supabase.from("profiles").select("id, full_name, email, is_subcontractor").eq("role", "engineer").eq("active", true).order("full_name"),
+    supabase.from("profiles").select("id, full_name, email, is_subcontractor").or("role.eq.engineer,and(role.eq.office,is_engineer.eq.true)").eq("active", true).order("full_name"),
     supabase.from("job_notes").select("id, body, visible_to_customer, created_at, author:profiles(full_name)").eq("job_id", id).order("created_at"),
     supabase.from("job_expenses").select("*, engineer:profiles(full_name)").eq("job_id", id).order("created_at"),
     supabase.from("sites").select("id, name, postcode").eq("customer_id", job.customer_id).order("name"),

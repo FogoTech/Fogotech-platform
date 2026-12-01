@@ -87,4 +87,4 @@ export function JobTable({ jobs, hrefBase, showCustomer = false, showAssignee = 
 }
 
 export const JOB_SELECT =
-  "id, job_number, title, job_type, status, scheduled_start, created_at, customers(name), sites(name, postcode), assignee:profiles!jobs_assigned_to_fkey(full_name)";
+  "id, job_number, title, job_type, status, assigned_to, scheduled_start, created_at, customers(name), sites(name, postcode), assignee:profiles!jobs_assigned_to_fkey(full_name)";

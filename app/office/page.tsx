@@ -13,7 +13,7 @@ const TABS = [
 
 export default async function OfficeDashboard({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const { tab = "awaiting" } = await searchParams;
-  const { supabase } = await requireProfile(["office"]);
+  const { supabase, profile } = await requireProfile(["office"]);
   const { count: loginRequests } = await supabase.from("credential_access_requests").select("id", { count: "exact", head: true }).eq("status", "pending");
   const { count: newEnquiries } = await supabase.from("enquiries").select("id", { count: "exact", head: true }).eq("status", "new");
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).format(new Date());
@@ -47,6 +47,26 @@ export default async function OfficeDashboard({ searchParams }: { searchParams: 
           📅 Follow-ups: {overdue > 0 && `${overdue} overdue`}{overdue > 0 && dueToday > 0 && " · "}{dueToday > 0 && `${dueToday} due today`} — view
         </Link>
       )}
+      {profile.is_engineer && (() => {
+        const mine = jobs.filter((j) => (j as unknown as { assigned_to?: string }).assigned_to === profile.id && !["completed", "invoiced", "cancelled"].includes(j.status))
+          .sort((a, b) => (a.scheduled_start ?? "9").localeCompare(b.scheduled_start ?? "9"));
+        return (
+          <div className="card mb-4">
+            <div className="mb-2 flex items-center justify-between"><span className="font-semibold">My jobs</span>
+              <Link href={`/office/schedule?who=${profile.id}`} className="text-sm text-brand-green">My schedule ›</Link></div>
+            {mine.length ? (
+              <ul className="divide-y divide-brand-line text-sm">
+                {mine.slice(0, 8).map((j) => (
+                  <li key={j.id}><Link href={`/office/jobs/${j.id}`} className="flex justify-between gap-2 py-2 hover:text-brand-green">
+                    <span className="min-w-0 truncate"><span className="text-brand-mute">{j.job_number}</span> {j.title}</span>
+                    <span className="shrink-0 text-brand-mute">{j.scheduled_start ? new Date(j.scheduled_start).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/London" }) : "Not booked"}</span>
+                  </Link></li>
+                ))}
+              </ul>
+            ) : <p className="text-sm text-brand-mute">Nothing assigned to you right now.</p>}
+          </div>
+        );
+      })()}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <StatCard label="Awaiting scheduling" value={count(TABS[0].statuses)} href="/office?tab=awaiting" />
         <StatCard label="Scheduled" value={count(TABS[1].statuses)} href="/office?tab=scheduled" />
