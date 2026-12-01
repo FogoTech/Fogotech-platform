@@ -107,6 +107,9 @@ export default async function EstimatePage({ params, searchParams }: {
           <SubmitButton className="btn-gold" pendingText="Creating…">Create job</SubmitButton>
         </form>
       )}
+      {view !== "declined" && view !== "draft" && (
+        <Link href={`/office/invoices/proforma?quote=${id}`} className="btn-outline mb-4 mr-3 inline-block">+ Pro-forma / deposit request</Link>
+      )}
       {(view === "accepted" || view === "declined") && (
         <form action={reopenEstimate} className="mb-4">
           <input type="hidden" name="id" value={id} />

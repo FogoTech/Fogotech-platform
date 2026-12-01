@@ -4,7 +4,15 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
 const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-const ORIGINS = ["https://portal.fogotech.co.uk", "http://localhost:3000"];
+// Websites the app runs on (passkeys belong to one of these)
+const HOSTS = ["portal.fogotech.co.uk", "www.fogotech.co.uk", "fogotech.co.uk", "fogotech-platform.vercel.app", "localhost"];
+function originOk(origin: string) {
+  if (origin.startsWith("android:apk-key-hash:")) return true; // installed app on Android
+  try {
+    const u = new URL(origin);
+    return HOSTS.includes(u.hostname) && (u.protocol === "https:" || u.hostname === "localhost");
+  } catch { return false; }
+}
 const TOKEN_MINUTES = 20;
 const MAX_PIN_TRIES = 5;
 const FRESH_LOGIN_SECONDS = 600;
@@ -90,7 +98,7 @@ function readClientData(b64: unknown, type: string, challenge: string | null, ex
   const cd = JSON.parse(new TextDecoder().decode(bytes));
   if (cd.type !== type) throw new Error("Wrong passkey response");
   if (!challenge || cd.challenge !== challenge || !expires || new Date(expires) < new Date()) throw new Error("This request expired – please try again");
-  if (!ORIGINS.includes(cd.origin)) throw new Error("Wrong website");
+  if (!originOk(String(cd.origin))) throw new Error(`Wrong website (${cd.origin})`);
   return { bytes, origin: cd.origin as string };
 }
 
@@ -98,8 +106,9 @@ async function verifyAssertion(dev: Record<string, any>, b: Record<string, any>)
   const { bytes: cdBytes, origin } = readClientData(b.client_data, "webauthn.get", dev.challenge, dev.challenge_expires);
   const authData = unb64u(String(b.auth_data ?? ""));
   if (authData.length < 37) throw new Error("Bad passkey response");
-  const rpHash = await sha256(enc.encode(new URL(origin).hostname));
-  if (!eq(authData.slice(0, 32), rpHash)) throw new Error("Wrong website");
+  void origin;
+  const hashes = await Promise.all(HOSTS.map((h) => sha256(enc.encode(h))));
+  if (!hashes.some((h) => eq(authData.slice(0, 32), h))) throw new Error("Wrong website (passkey)");
   const flags = authData[32];
   if (!(flags & 0x01) || !(flags & 0x04)) throw new Error("Your phone didn't confirm it was you");
   const count = new DataView(authData.buffer, authData.byteOffset + 33, 4).getUint32(0);

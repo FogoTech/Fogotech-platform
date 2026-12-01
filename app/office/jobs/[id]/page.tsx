@@ -223,10 +223,13 @@ export default async function OfficeJob({ params, searchParams }: {
             </Link>
           );
         })}
-        <form action={createInvoice}>
-          <input type="hidden" name="job_id" value={job.id} />
-          <SubmitButton className={job.status === "completed" ? "btn-gold" : "btn-outline"} pendingText="Creating…">+ Create invoice</SubmitButton>
-        </form>
+        <div className="flex flex-wrap gap-2">
+          <form action={createInvoice}>
+            <input type="hidden" name="job_id" value={job.id} />
+            <SubmitButton className={job.status === "completed" ? "btn-gold" : "btn-outline"} pendingText="Creating…">+ Create invoice</SubmitButton>
+          </form>
+          <Link href={`/office/invoices/proforma?job=${job.id}`} className="btn-outline">+ Pro-forma / deposit</Link>
+        </div>
       </div>
 
       <h2 className="mb-3 mt-8 text-lg font-semibold">Reports</h2>

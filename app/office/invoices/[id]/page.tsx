@@ -5,7 +5,8 @@ import { Notice } from "@/components/ui";
 import { SubmitButton } from "@/components/SubmitButton";
 import { SitePicker } from "@/components/SitePicker";
 import { InvoiceLines, type Line } from "@/components/InvoiceLines";
-import { saveInvoice, sendReminder, recordPayment, deletePayment, voidInvoice, deleteDraftInvoice } from "@/app/actions/invoices";
+import { saveInvoice, sendReminder, recordPayment, deletePayment, voidInvoice, deleteDraftInvoice, deductDeposits } from "@/app/actions/invoices";
+import { availableDeposits } from "@/lib/deposits";
 import { STATUS_STYLE, TERMS, invoiceStatus, todayLondon } from "@/lib/invoices";
 import { formatDate, formatDateTime } from "@/lib/labels";
 import { money } from "@/lib/money";
@@ -13,7 +14,7 @@ import { loadCatalog } from "@/lib/catalog";
 
 export default async function InvoicePage({ params, searchParams }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ error?: string; saved?: string; sent?: string; reminded?: string; paid?: string }>;
+  searchParams: Promise<{ error?: string; saved?: string; sent?: string; reminded?: string; paid?: string; deducted?: string }>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
@@ -26,7 +27,7 @@ export default async function InvoicePage({ params, searchParams }: {
 
   const [{ data: lines }, { data: payments }, { data: events }, { data: templates }, { data: sites }] = await Promise.all([
     supabase.from("invoice_lines").select("kind, description, quantity, unit_price, labour_rate_id").eq("invoice_id", id).order("sort_order"),
-    supabase.from("invoice_payments").select("id, paid_on, amount, method, note").eq("invoice_id", id).order("paid_on"),
+    supabase.from("invoice_payments").select("id, paid_on, amount, method, note, is_deposit").eq("invoice_id", id).order("paid_on"),
     supabase.from("invoice_events").select("kind, detail, created_at").eq("invoice_id", id).order("created_at", { ascending: false }),
     supabase.from("payment_templates").select("id, name, is_default").eq("active", true).order("sort_order").order("name"),
     supabase.from("sites").select("id, name, postcode").eq("customer_id", customer.id).order("name"),
@@ -40,6 +41,14 @@ export default async function InvoicePage({ params, searchParams }: {
   const st = STATUS_STYLE[view];
   const due = Number(inv.total) - Number(inv.amount_paid);
   const isSent = !!inv.sent_at;
+  const isPf = inv.kind === "proforma";
+  const docName = isPf ? "pro-forma" : "invoice";
+  // Pro-forma: where each payment was deducted. Invoice: deposits waiting on pro-formas.
+  const { data: deductedOn } = isPf && (payments ?? []).length
+    ? await supabase.from("invoice_payments").select("source_payment_id, invoices(id, invoice_number)").in("source_payment_id", (payments ?? []).map((p) => p.id))
+    : { data: [] };
+  const deductedMap = new Map((deductedOn ?? []).map((d) => [d.source_payment_id, d.invoices as unknown as { id: string; invoice_number: string }]));
+  const waiting = !isPf && view !== "void" ? await availableDeposits(supabase, customer.id) : [];
 
   return (
     <>
@@ -48,7 +57,7 @@ export default async function InvoicePage({ params, searchParams }: {
       </Link>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-brand-green-dark">Invoice {inv.invoice_number}</h1>
+          <h1 className="text-2xl font-bold text-brand-green-dark">{isPf ? "Pro-forma" : "Invoice"} {inv.invoice_number}</h1>
           <div className="text-sm text-brand-mute">
             <Link className="hover:underline" href={`/office/customers/${customer.id}`}>{customer.name}</Link>
             {" · "}Total {money(inv.total)}{Number(inv.amount_paid) > 0 ? ` · Due ${money(due)}` : ""}
@@ -58,10 +67,12 @@ export default async function InvoicePage({ params, searchParams }: {
       </div>
       {sp.error && <Notice tone="error">{sp.error}</Notice>}
       {sp.saved && <Notice tone="success">Saved.</Notice>}
-      {sp.sent && <Notice tone="success">Invoice emailed to {inv.sent_to}. A copy went to the office inbox.</Notice>}
+      {sp.sent && <Notice tone="success">{isPf ? "Pro-forma" : "Invoice"} emailed to {inv.sent_to}. A copy went to the office inbox.</Notice>}
+      {sp.deducted && <Notice tone="success">Deposit taken off this invoice.</Notice>}
+      {isPf && <Notice>A pro-forma is a request for payment up front. Record the deposit here when it arrives – it&apos;s taken off the final invoice automatically.</Notice>}
       {sp.reminded && <Notice tone="success">Reminder sent.</Notice>}
       {sp.paid && <Notice tone="success">Payment recorded.</Notice>}
-      {view === "void" && <Notice tone="error">This invoice has been voided.</Notice>}
+      {view === "void" && <Notice tone="error">This {docName} has been voided.</Notice>}
 
       <form action={saveInvoice} className="space-y-4">
         <input type="hidden" name="id" value={id} />
@@ -76,7 +87,7 @@ export default async function InvoicePage({ params, searchParams }: {
           </div>
           <div><label className="label">Reference</label><input className="input" name="reference" defaultValue={inv.reference ?? ""} placeholder="e.g. Door adjustment" /></div>
           <div className="grid grid-cols-2 gap-3">
-            <div><label className="label">Invoice date</label><input className="input" type="date" name="issue_date" defaultValue={inv.issue_date ?? todayLondon()} /></div>
+            <div><label className="label">{isPf ? "Date" : "Invoice date"}</label><input className="input" type="date" name="issue_date" defaultValue={inv.issue_date ?? todayLondon()} /></div>
             <div>
               <label className="label">Terms</label>
               <select className="input" name="terms" defaultValue={inv.terms ?? "receipt"}>
@@ -112,7 +123,7 @@ export default async function InvoicePage({ params, searchParams }: {
         </div>
 
         <div className="card">
-          <label className="label">Note on the invoice (optional)</label>
+          <label className="label">Note on the {docName} (optional)</label>
           <textarea className="input min-h-16" name="notes" defaultValue={inv.notes ?? ""} placeholder="Printed above the payment details" />
         </div>
 
@@ -123,12 +134,12 @@ export default async function InvoicePage({ params, searchParams }: {
 
         {view !== "void" && (
           <div className="card space-y-3 border-brand-green">
-            <div className="font-semibold">{isSent ? "Send the invoice again" : "Email the invoice"}</div>
+            <div className="font-semibold">{isSent ? `Send the ${docName} again` : `Email the ${docName}`}</div>
             <div><label className="label">To (separate several with commas)</label>
               <input className="input" name="send_to" defaultValue={inv.sent_to ?? customer.email ?? ""} placeholder="accounts@company.co.uk" /></div>
             <div><label className="label">Greeting</label><input className="input" name="greeting" defaultValue="Hi," /></div>
             <div><label className="label">Message (optional)</label><textarea className="input min-h-16" name="message" placeholder="Anything to add in the email" /></div>
-            <SubmitButton name="intent" value="send" className="btn-gold" pendingText="Sending…">{isSent ? "Save & send again" : "Save & send invoice"}</SubmitButton>
+            <SubmitButton name="intent" value="send" className="btn-gold" pendingText="Sending…">{isSent ? "Save & send again" : `Save & send ${docName}`}</SubmitButton>
           </div>
         )}
       </form>
@@ -137,7 +148,7 @@ export default async function InvoicePage({ params, searchParams }: {
         <form action={sendReminder} className="card mt-4 space-y-3">
           <input type="hidden" name="id" value={id} />
           <div className="font-semibold">Send a reminder</div>
-          <p className="text-xs text-brand-mute">Subject: &quot;REMINDER: {inv.invoice_number} is still outstanding&quot;, with the invoice attached.</p>
+          <p className="text-xs text-brand-mute">Subject: &quot;REMINDER: {inv.invoice_number} is still outstanding&quot;, with the {docName} attached.</p>
           <div className="grid gap-3 md:grid-cols-2">
             <div><label className="label">To</label><input className="input" name="send_to" defaultValue={inv.sent_to ?? customer.email ?? ""} /></div>
             <div><label className="label">Greeting</label><input className="input" name="greeting" defaultValue="Hi," /></div>
@@ -148,13 +159,20 @@ export default async function InvoicePage({ params, searchParams }: {
 
       {view !== "void" && (
         <div className="card mt-4">
-          <div className="font-semibold">Payments &amp; deposits</div>
-          <p className="mb-2 text-xs text-brand-mute">Record a deposit before sending, or payments as they come in. They show on the invoice as &quot;Less Amount Paid&quot; with the amount due. Save the invoice first if you&apos;ve changed the lines.</p>
+          <div className="font-semibold">{isPf ? "Payments received" : "Payments & deposits"}</div>
+          <p className="mb-2 text-xs text-brand-mute">{isPf
+            ? "Record the deposit when it arrives. It will be deducted on the final invoice as \"Deposit paid\" with the date."
+            : "Deposits from pro-formas show as \"Deposit paid\" with the date; other payments as \"Less Amount Paid\". Save the invoice first if you've changed the lines."}</p>
           {(payments ?? []).length > 0 && (
             <ul className="mb-3 divide-y divide-brand-line text-sm">
               {(payments ?? []).map((p) => (
                 <li key={p.id} className="flex items-center justify-between gap-2 py-1.5">
-                  <span>{formatDate(p.paid_on)} · {money(p.amount)}{p.method ? ` · ${p.method}` : ""}{p.note ? ` · ${p.note}` : ""}</span>
+                  <span>
+                    {formatDate(p.paid_on)} · {money(p.amount)}{p.method ? ` · ${p.method}` : ""}{p.note ? ` · ${p.note}` : ""}
+                    {isPf && (deductedMap.get(p.id)
+                      ? <> · <Link className="font-semibold text-brand-green underline" href={`/office/invoices/${deductedMap.get(p.id)!.id}`}>deducted on {deductedMap.get(p.id)!.invoice_number}</Link></>
+                      : <span className="text-brand-mute"> · not deducted yet</span>)}
+                  </span>
                   <form action={deletePayment}>
                     <input type="hidden" name="id" value={id} /><input type="hidden" name="payment_id" value={p.id} />
                     <SubmitButton className="text-xs text-red-700 underline" pendingText="…">Remove</SubmitButton>
@@ -179,6 +197,21 @@ export default async function InvoicePage({ params, searchParams }: {
         </div>
       )}
 
+      {waiting.length > 0 && (
+        <form action={deductDeposits} className="card mt-4 space-y-2 border-brand-gold">
+          <input type="hidden" name="id" value={id} />
+          <div className="font-semibold">Deposits paid on pro-formas</div>
+          <p className="text-xs text-brand-mute">Not yet taken off any invoice. Tick to deduct them here.</p>
+          {waiting.map((d) => (
+            <label key={d.payment_id} className="flex items-center gap-2 text-sm">
+              <input type="checkbox" name="payment_id" value={d.payment_id} defaultChecked={(!!inv.quote_id && d.quote_id === inv.quote_id) || (!!inv.job_id && d.job_id === inv.job_id)} className="h-5 w-5 accent-brand-green" />
+              <span>{d.proforma_number} · {money(d.amount)} paid {formatDate(d.paid_on)}</span>
+            </label>
+          ))}
+          <SubmitButton className="btn-gold" pendingText="Deducting…">Deduct from this invoice</SubmitButton>
+        </form>
+      )}
+
       {(events ?? []).length > 0 && (
         <div className="card mt-4 text-sm">
           <div className="mb-2 font-semibold">History</div>
@@ -198,7 +231,7 @@ export default async function InvoicePage({ params, searchParams }: {
           <form action={voidInvoice}>
             <input type="hidden" name="id" value={id} />
             <label className="mr-2 text-sm"><input type="checkbox" required className="mr-1" />Yes, void it</label>
-            <SubmitButton className="text-sm text-red-700 underline" pendingText="Voiding…">Void invoice</SubmitButton>
+            <SubmitButton className="text-sm text-red-700 underline" pendingText="Voiding…">{isPf ? "Void pro-forma" : "Void invoice"}</SubmitButton>
           </form>
         )}
       </div>

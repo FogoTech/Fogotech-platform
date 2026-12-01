@@ -3,7 +3,8 @@
 
 // deno-lint-ignore-file no-explicit-any
 export type InvoiceInput = {
-  kind?: "invoice" | "estimate";
+  kind?: "invoice" | "estimate" | "proforma";
+  payments?: { paid_on: string; amount: number; is_deposit: boolean }[];
   sectionSubtotals?: boolean;
   estimate?: { validDays: number; terms: string | null };
   invoice: { invoice_number: string; issue_date: string | null; due_date: string | null; terms: string | null; bill_to: string | null;
@@ -19,6 +20,7 @@ export type InvoiceInput = {
 
 export const ukDate = (d: string | null) =>
   d ? new Date(d + "T12:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }) : "";
+export const ukShort = (d: string | null) => (d ? new Date(d + "T12:00:00Z").toLocaleDateString("en-GB", { timeZone: "UTC" }) : "");
 export const gbp = (n: number) => Number(n || 0).toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export async function buildInvoicePdf(L: any, d: InvoiceInput): Promise<Uint8Array> {
@@ -34,7 +36,9 @@ export async function buildInvoicePdf(L: any, d: InvoiceInput): Promise<Uint8Arr
 
   const pdf = await PDFDocument.create();
   const isEst = d.kind === "estimate";
-  pdf.setTitle(`${isEst ? "Estimate" : "Invoice"} ${d.invoice.invoice_number}`);
+  const isPf = d.kind === "proforma";
+  const docTitle = isEst ? "Estimate" : isPf ? "Pro-forma Invoice" : "Invoice";
+  pdf.setTitle(`${docTitle} ${d.invoice.invoice_number}`);
   pdf.setAuthor("FogoTech Ltd");
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
@@ -87,7 +91,7 @@ export async function buildInvoicePdf(L: any, d: InvoiceInput): Promise<Uint8Arr
   y = Math.min(y - 100, ry - 10);
 
   // ---- Title ----
-  text(isEst ? "Estimate" : "Invoice", M, y - 22, 22, bold);
+  text(docTitle, M, y - 22, 22, bold);
   right(d.invoice.invoice_number, W - M, y - 22, 22, bold);
   y -= 36;
   page.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 1.2, color: GREEN });
@@ -106,7 +110,7 @@ export async function buildInvoicePdf(L: any, d: InvoiceInput): Promise<Uint8Arr
     ["Date", [ukDate(d.invoice.issue_date)]],
     ["Expiry Date", [ukDate(d.invoice.due_date)]],
   ] : [
-    ["Invoice Date", [ukDate(d.invoice.issue_date)]],
+    [isPf ? "Date" : "Invoice Date", [ukDate(d.invoice.issue_date)]],
     ["Due Date", [d.invoice.terms === "receipt" || !d.invoice.terms ? ukDate(d.invoice.due_date ?? d.invoice.issue_date) : ukDate(d.invoice.due_date)]],
   ];
   const colH = (rows: [string, string[]][]) => rows.reduce((a, [, v]) => a + v.length * lh, 0);
@@ -226,7 +230,10 @@ export async function buildInvoicePdf(L: any, d: InvoiceInput): Promise<Uint8Arr
   const paid = Number(d.invoice.amount_paid) || 0;
   const total = Number(d.invoice.total) || 0;
   const tx = M + CW / 2, labelR = W - M - 110;
-  const needTotals = paid > 0 ? 130 : 90;
+  // Deposits from pro-formas show one by one with their date; other payments as one line
+  const deposits = (d.payments ?? []).filter((p) => p.is_deposit);
+  const otherPaid = Math.round((paid - deposits.reduce((a, p) => a + Number(p.amount), 0)) * 100) / 100;
+  const needTotals = paid > 0 ? 112 + deposits.length * 18 + (otherPaid > 0 ? 18 : 0) : 90;
   if (y - needTotals < BOTTOM) newPage();
   y -= 26;
   right("Subtotal", labelR, y, size); right(gbp(total), rAmt, y, size);
@@ -235,12 +242,18 @@ export async function buildInvoicePdf(L: any, d: InvoiceInput): Promise<Uint8Arr
     page.drawLine({ start: { x: tx, y: y + 6 }, end: { x: W - M, y: y + 6 }, thickness: 0.6, color: MUTE });
     y -= 16;
     right("Total GBP", labelR, y, size, bold); right(gbp(total), rAmt, y, size, bold);
-    y -= 18;
-    right("Less Amount Paid", labelR, y, size); right(gbp(paid), rAmt, y, size);
+    for (const dep of deposits) {
+      y -= 18;
+      right(`Deposit paid ${ukShort(dep.paid_on)}`, labelR, y, size); right(`-${gbp(Number(dep.amount))}`, rAmt, y, size);
+    }
+    if (otherPaid > 0) {
+      y -= 18;
+      right("Less Amount Paid", labelR, y, size); right(gbp(otherPaid), rAmt, y, size);
+    }
     y -= 12;
   }
   page.drawRectangle({ x: tx, y: y - 32, width: W - M - tx, height: 32, color: GREEN });
-  right(paid > 0 ? "Amount Due" : "Total GBP", labelR, y - 21, 14, bold, WHITE);
+  right(paid > 0 ? (deposits.length ? "Balance" : "Amount Due") : "Total GBP", labelR, y - 21, 14, bold, WHITE);
   right(gbp(total - paid), rAmt, y - 21, 14, bold, WHITE);
   y -= 32 + 26;
 
@@ -267,6 +280,10 @@ export async function buildInvoicePdf(L: any, d: InvoiceInput): Promise<Uint8Arr
   // ---- Notes and payment details ----
   const leftW = CW - 2 * pad;
   const block: { t: string; f: any; s: number; c: any; gap?: number }[] = [];
+  if (isPf) {
+    for (const l of wrap("This is a pro-forma invoice – a request for payment in advance. A final invoice will follow, with this payment deducted.", font, size, leftW)) block.push({ t: l, f: font, s: size, c: INK });
+    block.push({ t: "", f: font, s: 6, c: INK });
+  }
   if (d.invoice.notes) { for (const l of wrap(d.invoice.notes, font, 10, leftW)) block.push({ t: l, f: font, s: 10, c: INK }); block.push({ t: "", f: font, s: 6, c: INK }); }
   const t = d.template;
   if (t?.notice) { for (const l of wrap(t.notice, font, 14, leftW)) block.push({ t: l, f: font, s: 14, c: RED, gap: 20 }); block.push({ t: "", f: font, s: 10, c: INK }); }
@@ -298,7 +315,7 @@ export async function buildInvoicePdf(L: any, d: InvoiceInput): Promise<Uint8Arr
   let vy = y - 14 - size + 2;
   const row = (k: string, v: string[]) => { text(k, sl, vy, size, bold); for (const l of v) { text(l, sv, vy, size); vy -= lh; } };
   row("Customer", custLines);
-  row("Invoice No", [d.invoice.invoice_number]);
+  row(isPf ? "Pro-forma No" : "Invoice No", [d.invoice.invoice_number]);
   row("Amount Due", [gbp(total - paid)]);
   row("Due Date", [d.invoice.terms === "receipt" || !d.invoice.terms ? "On receipt" : ukDate(d.invoice.due_date)]);
   text("Amount Enclosed", sl, vy, size, bold);

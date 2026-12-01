@@ -141,7 +141,9 @@ export function AppLockSettings({ user }: { user: { id: string; email: string; n
     if (!c.ok) return c;
     try {
       const p = await createPasskey(String(c.challenge), { id: user.id, name: user.email, displayName: user.name || user.email });
-      return await addPasskey(p);
+      const r = await addPasskey(p);
+      if (!r.ok && !wasOn) await turnOffLock();
+      return r;
     } catch (e) {
       if (!wasOn) await turnOffLock(); // don't leave a lock with no way in
       throw e;

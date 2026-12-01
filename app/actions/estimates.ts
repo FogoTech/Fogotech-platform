@@ -1,5 +1,7 @@
 "use server";
 
+import { applyDeposits } from "@/lib/deposits";
+
 import { redirect } from "next/navigation";
 import { requireProfile } from "@/lib/auth";
 import { billToFor, todayLondon } from "@/lib/invoices";
@@ -245,6 +247,7 @@ export async function invoiceFromEstimate(formData: FormData) {
   const ins = await supabase.from("invoice_lines").insert(rows);
   if (ins.error) redirect(`/office/invoices/${inv!.id}?error=${enc(ins.error.message)}`);
   await supabase.from("quote_lines").update({ invoice_id: inv!.id }).in("id", usedIds);
+  await applyDeposits(supabase, inv!.id, profile.id).catch(() => 0);
   await supabase.from("quote_events").insert({ quote_id: job!.quote_id!, kind: "invoiced", created_by: profile.id,
     detail: `${inv!.invoice_number} raised for: ${picked.map((s) => s.heading?.description ?? "general items").join(", ")}` });
   redirect(`/office/invoices/${inv!.id}`);

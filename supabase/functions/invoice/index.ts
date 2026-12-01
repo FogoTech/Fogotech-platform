@@ -119,20 +119,24 @@ Deno.serve(async (req) => {
       .select("*, customers(name, email), jobs(job_number), sites(name, address_line1, address_line2, town, postcode)")
       .eq("id", invoice_id).maybeSingle();
     if (!inv) return new Response("Invoice not found", { status: 404 });
-    const [{ data: lines }, { data: settings }, tplRes, logoRes] = await Promise.all([
+    const [{ data: lines }, { data: settings }, tplRes, logoRes, { data: pays }] = await Promise.all([
       admin.from("invoice_lines").select("kind, description, quantity, unit_price, line_total").eq("invoice_id", invoice_id).order("sort_order"),
       admin.from("company_settings").select("*").maybeSingle(),
       inv.payment_template_id
         ? admin.from("payment_templates").select("*").eq("id", inv.payment_template_id).maybeSingle()
         : admin.from("payment_templates").select("*").eq("is_default", true).maybeSingle(),
       fetch("https://www.fogotech.co.uk/brand/email-signature.png").catch(() => null),
+      admin.from("invoice_payments").select("paid_on, amount, is_deposit").eq("invoice_id", invoice_id).order("paid_on"),
     ]);
+    const isPf = inv.kind === "proforma";
+    const docWord = isPf ? "pro-forma" : "invoice";
     const logo = logoRes && logoRes.ok ? new Uint8Array(await logoRes.arrayBuffer()) : null;
     // deno-lint-ignore no-explicit-any
     const x = inv as any;
 
     const bytes = await buildInvoicePdf(PDFLib, {
-      kind: "invoice", sectionSubtotals: !!inv.show_section_subtotals,
+      kind: isPf ? "proforma" : "invoice", sectionSubtotals: !!inv.show_section_subtotals,
+      payments: (pays ?? []).map((p) => ({ paid_on: p.paid_on, amount: Number(p.amount), is_deposit: !!p.is_deposit })),
       invoice: { ...inv, total: Number(inv.total), amount_paid: Number(inv.amount_paid) },
       lines: (lines ?? []).map((l) => ({ ...l, quantity: Number(l.quantity), unit_price: Number(l.unit_price), line_total: Number(l.line_total) })),
       site: x.sites, jobNumber: x.jobs?.job_number ?? null, customerName: x.customers?.name ?? "",
@@ -144,7 +148,7 @@ Deno.serve(async (req) => {
     await admin.from("invoices").update({ pdf_path: path }).eq("id", invoice_id);
     if (action !== "send" && action !== "reminder") return Response.json({ ok: true, path });
 
-    if (inv.status === "void") return new Response("This invoice is void", { status: 400 });
+    if (inv.status === "void") return new Response(`This ${docWord} is void`, { status: 400 });
     const recipients = String(to ?? "").split(/[;,\s]+/).map((s) => s.trim()).filter((s) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s));
     if (!recipients.length) return new Response("Please enter a valid email address", { status: 400 });
     if (!RESEND_API_KEY) return new Response("Email isn't set up", { status: 500 });
@@ -156,20 +160,21 @@ Deno.serve(async (req) => {
     const extra = String(message ?? "").trim() ? `<p style="white-space:pre-wrap">${esc(String(message).trim())}</p>` : "";
     let subject: string, html: string;
     if (action === "reminder") {
-      if (amountDue <= 0) return new Response("Nothing is outstanding on this invoice", { status: 400 });
+      if (amountDue <= 0) return new Response(`Nothing is outstanding on this ${docWord}`, { status: 400 });
       subject = `REMINDER: ${inv.invoice_number} is still outstanding`;
       html = wrapEmail(`${hi}
-        <p>This is a friendly reminder that invoice <strong>${esc(inv.invoice_number)}</strong>${inv.reference ? ` (${esc(inv.reference)})` : ""}
+        <p>This is a friendly reminder that ${docWord} <strong>${esc(inv.invoice_number)}</strong>${inv.reference ? ` (${esc(inv.reference)})` : ""}
         for <strong>&pound;${gbp(amountDue)}</strong>${inv.terms === "receipt" ? " is still outstanding" : ` was due on ${esc(ukDate(inv.due_date))} and is still outstanding`}.</p>
-        <p>A copy of the invoice is attached, with our bank details at the bottom.</p>${extra}
+        <p>A copy of the ${docWord} is attached, with our bank details at the bottom.</p>${extra}
         <p>If you have already made payment, please disregard this reminder, and thank you.</p>
         <p>Kind regards,</p>${signature(settings)}`);
     } else {
-      subject = `Invoice ${inv.invoice_number} from FogoTech Ltd${inv.reference ? ` – ${inv.reference}` : ""}`;
+      subject = `${isPf ? "Pro-forma" : "Invoice"} ${inv.invoice_number} from FogoTech Ltd${inv.reference ? ` \u2013 ${inv.reference}` : ""}`;
       html = wrapEmail(`${hi}
-        <p>Please find attached invoice <strong>${esc(inv.invoice_number)}</strong>${inv.reference ? ` for ${esc(inv.reference)}` : ""},
+        <p>Please find attached ${isPf ? "pro-forma invoice" : "invoice"} <strong>${esc(inv.invoice_number)}</strong>${inv.reference ? ` for ${esc(inv.reference)}` : ""},
         for <strong>&pound;${gbp(amountDue)}</strong>, ${dueText}.</p>
-        <p>Our bank details are at the bottom of the invoice.</p>${extra}
+        ${isPf ? "<p>This is a request for payment in advance. Once the work is complete we'll send the final invoice, with this payment deducted.</p>" : ""}
+        <p>Our bank details are at the bottom of the ${docWord}.</p>${extra}
         <p>If you have any questions, please don&#39;t hesitate to get in touch.</p>
         <p>Kind regards,</p>${signature(settings)}`);
     }

@@ -8,16 +8,17 @@ import { STATUS_STYLE, invoiceStatus, type InvoiceStatusView } from "@/lib/invoi
 import { formatDate } from "@/lib/labels";
 import { money } from "@/lib/money";
 
-const FILTERS: { key: string; label: string; match: (v: InvoiceStatusView) => boolean }[] = [
-  { key: "outstanding", label: "Outstanding", match: (v) => v === "sent" || v === "part_paid" || v === "overdue" },
-  { key: "overdue", label: "Overdue", match: (v) => v === "overdue" },
-  { key: "draft", label: "Drafts", match: (v) => v === "draft" },
-  { key: "paid", label: "Paid", match: (v) => v === "paid" },
+const FILTERS: { key: string; label: string; match: (v: InvoiceStatusView, kind: string) => boolean }[] = [
+  { key: "outstanding", label: "Outstanding", match: (v, k) => k === "invoice" && (v === "sent" || v === "part_paid" || v === "overdue") },
+  { key: "overdue", label: "Overdue", match: (v, k) => k === "invoice" && v === "overdue" },
+  { key: "draft", label: "Drafts", match: (v, k) => k === "invoice" && v === "draft" },
+  { key: "paid", label: "Paid", match: (v, k) => k === "invoice" && v === "paid" },
+  { key: "proforma", label: "Pro-formas", match: (_v, k) => k === "proforma" },
   { key: "all", label: "All", match: () => true },
 ];
 
 type Row = {
-  id: string; invoice_number: string; status: string; issue_date: string | null; due_date: string | null; total: number; amount_paid: number;
+  id: string; invoice_number: string; kind: string; status: string; issue_date: string | null; due_date: string | null; total: number; amount_paid: number;
   reference: string | null; customers: { name: string } | null; sites: { name: string } | null;
 };
 
@@ -25,16 +26,16 @@ export default async function Invoices({ searchParams }: { searchParams: Promise
   const sp = await searchParams;
   const { supabase } = await requireProfile(["office"]);
   const [{ data }, { data: customers }] = await Promise.all([
-    supabase.from("invoices").select("id, invoice_number, status, issue_date, due_date, total, amount_paid, reference, customers(name), sites(name)")
-      .order("invoice_number", { ascending: false }).limit(500),
+    supabase.from("invoices").select("id, invoice_number, kind, status, issue_date, due_date, total, amount_paid, reference, customers(name), sites(name)")
+      .order("created_at", { ascending: false }).limit(500),
     supabase.from("customers").select("id, name").order("name"),
   ]);
   const all = ((data ?? []) as unknown as Row[]).map((r) => ({ ...r, view: invoiceStatus(r) }));
   const filter = FILTERS.find((f) => f.key === (sp.f ?? "outstanding")) ?? FILTERS[0];
   const q = (sp.q ?? "").trim().toLowerCase();
-  const rows = all.filter((r) => filter.match(r.view) && (!q || [r.invoice_number, r.customers?.name, r.sites?.name, r.reference].filter(Boolean).join(" ").toLowerCase().includes(q)));
-  const outstanding = all.filter((r) => FILTERS[0].match(r.view)).reduce((a, r) => a + Number(r.total) - Number(r.amount_paid), 0);
-  const overdue = all.filter((r) => r.view === "overdue").reduce((a, r) => a + Number(r.total) - Number(r.amount_paid), 0);
+  const rows = all.filter((r) => filter.match(r.view, r.kind) && (!q || [r.invoice_number, r.customers?.name, r.sites?.name, r.reference].filter(Boolean).join(" ").toLowerCase().includes(q)));
+  const outstanding = all.filter((r) => FILTERS[0].match(r.view, r.kind)).reduce((a, r) => a + Number(r.total) - Number(r.amount_paid), 0);
+  const overdue = all.filter((r) => r.kind === "invoice" && r.view === "overdue").reduce((a, r) => a + Number(r.total) - Number(r.amount_paid), 0);
 
   return (
     <>
