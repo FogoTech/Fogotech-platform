@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { requireProfile } from "@/lib/auth";
 import { Notice, PageHeader } from "@/components/ui";
 import { SubmitButton } from "@/components/SubmitButton";
+import { AddressFinder } from "@/components/AddressFinder";
 
 async function addSite(formData: FormData) {
   "use server";
@@ -42,6 +43,7 @@ export default async function Sites({ searchParams }: { searchParams: Promise<{ 
       <h2 className="mb-3 mt-8 text-lg font-semibold">Add a site</h2>
       <form action={addSite} className="card grid max-w-2xl gap-4 md:grid-cols-2">
         <div className="md:col-span-2"><label className="label">Site name</label><input className="input" name="name" required placeholder="e.g. Head office" /></div>
+        <AddressFinder className="md:col-span-2" fields={{ line1: "address_line1", line2: "address_line2", town: "town", postcode: "postcode", name: "name" }} />
         <div className="md:col-span-2"><label className="label">Address line 1</label><input className="input" name="address_line1" /></div>
         <div className="md:col-span-2"><label className="label">Address line 2</label><input className="input" name="address_line2" /></div>
         <div><label className="label">Town / city</label><input className="input" name="town" /></div>

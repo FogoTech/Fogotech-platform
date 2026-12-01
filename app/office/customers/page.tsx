@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { requireProfile } from "@/lib/auth";
 import { Notice, PageHeader } from "@/components/ui";
 import { SubmitButton } from "@/components/SubmitButton";
+import { AddressFinder } from "@/components/AddressFinder";
 
 async function addCustomer(formData: FormData) {
   "use server";
@@ -50,6 +51,7 @@ export default async function Customers({ searchParams }: { searchParams: Promis
         <div className="md:col-span-2"><label className="label">Customer / company name</label><input className="input" name="name" required /></div>
         <div><label className="label">Email</label><input className="input" name="email" type="email" /></div>
         <div><label className="label">Phone</label><input className="input" name="phone" /></div>
+        <AddressFinder className="md:col-span-2" fields={{ line1: "billing_address_line1", town: "billing_town", postcode: "billing_postcode" }} />
         <div className="md:col-span-2"><label className="label">Billing address</label><input className="input" name="billing_address_line1" /></div>
         <div><label className="label">Town</label><input className="input" name="billing_town" /></div>
         <div><label className="label">Postcode</label><input className="input" name="billing_postcode" /></div>

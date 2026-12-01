@@ -3,6 +3,7 @@
 import { useActionState, useEffect, useRef, useState } from "react";
 import { createPortal, useFormStatus } from "react-dom";
 import { quickAddCustomer, type QuickCustomerResult } from "@/app/actions/customers";
+import { AddressFinder } from "@/components/AddressFinder";
 
 type C = { id: string; name: string };
 
@@ -49,6 +50,7 @@ export function CustomerPicker({ customers, name = "customer_id" }: { customers:
           <div className="sm:col-span-2"><label className="label">Customer / company name</label><input className="input" name="name" required autoFocus /></div>
           <div><label className="label">Email</label><input className="input" name="email" type="email" /></div>
           <div><label className="label">Phone</label><input className="input" name="phone" type="tel" /></div>
+          <AddressFinder className="sm:col-span-2" fields={{ line1: "billing_address_line1", line2: "billing_address_line2", town: "billing_town", postcode: "billing_postcode" }} />
           <div className="sm:col-span-2"><label className="label">Address</label><input className="input" name="billing_address_line1" placeholder="Address line 1" /></div>
           <div className="sm:col-span-2"><input className="input" name="billing_address_line2" placeholder="Address line 2 (optional)" /></div>
           <div><label className="label">Town</label><input className="input" name="billing_town" /></div>

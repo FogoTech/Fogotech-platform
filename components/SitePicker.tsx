@@ -4,6 +4,7 @@ import { useActionState, useEffect, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { Modal } from "@/components/Modal";
 import { quickAddSite, type QuickSiteResult } from "@/app/actions/customers";
+import { AddressFinder } from "@/components/AddressFinder";
 
 type S = { id: string; name: string; postcode: string | null };
 
@@ -39,6 +40,7 @@ export function SitePicker({ customerId, sites, defaultValue, name = "site_id" }
           <input type="hidden" name="customer_id" value={customerId} />
           {state && !state.ok && <div className="rounded bg-red-50 p-2 text-sm text-red-700 sm:col-span-2">{state.error}</div>}
           <div className="sm:col-span-2"><label className="label">Site name</label><input className="input" name="name" placeholder="e.g. Head office, Snakifry, 20 Bradshaw" autoFocus /></div>
+          <AddressFinder className="sm:col-span-2" fields={{ line1: "address_line1", line2: "address_line2", town: "town", postcode: "postcode", name: "name" }} />
           <div className="sm:col-span-2"><label className="label">Address</label><input className="input" name="address_line1" placeholder="Address line 1" /></div>
           <div className="sm:col-span-2"><input className="input" name="address_line2" placeholder="Address line 2 (optional)" /></div>
           <div><label className="label">Town</label><input className="input" name="town" /></div>

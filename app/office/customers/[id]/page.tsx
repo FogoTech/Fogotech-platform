@@ -7,6 +7,7 @@ import { RevealButton } from "@/components/RevealButton";
 import { CREDENTIAL_SELECT, type CredentialRow } from "@/components/CredentialList";
 import { formatDate, formatDateTime } from "@/lib/labels";
 import { money } from "@/lib/money";
+import { AddressFinder } from "@/components/AddressFinder";
 
 async function addSite(formData: FormData) {
   "use server";
@@ -226,6 +227,7 @@ export default async function CustomerDetail({ params, searchParams }: {
       <form action={addSite} className="card mt-3 grid gap-3 md:grid-cols-2">
         <input type="hidden" name="customer_id" value={id} />
         <div className="md:col-span-2"><label className="label">New site name</label><input className="input" name="name" required /></div>
+        <AddressFinder className="md:col-span-2" fields={{ line1: "address_line1", line2: "address_line2", town: "town", postcode: "postcode", name: "name" }} />
         <div className="md:col-span-2"><input className="input" name="address_line1" placeholder="Address line 1" /></div>
         <div className="md:col-span-2"><input className="input" name="address_line2" placeholder="Address line 2" /></div>
         <div><input className="input" name="town" placeholder="Town" /></div>

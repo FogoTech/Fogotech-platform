@@ -8,6 +8,7 @@ import { CREDENTIAL_SELECT, type CredentialRow } from "@/components/CredentialLi
 import { ACTIVE_STATUSES, formatDate } from "@/lib/labels";
 import { createEstimate } from "@/app/actions/estimates";
 import { money } from "@/lib/money";
+import { AddressFinder } from "@/components/AddressFinder";
 
 async function saveSite(formData: FormData) {
   "use server";
@@ -188,6 +189,7 @@ export default async function SiteDetail({ params, searchParams }: {
         <form action={saveSite} className="mt-3 grid gap-3 md:grid-cols-2">
           <input type="hidden" name="id" value={id} />
           <div className="md:col-span-2"><label className="label">Site name</label><input className="input" name="name" required defaultValue={s.name} /></div>
+          <AddressFinder className="md:col-span-2" fields={{ line1: "address_line1", line2: "address_line2", town: "town", postcode: "postcode" }} />
           <div className="md:col-span-2"><label className="label">Address line 1</label><input className="input" name="address_line1" defaultValue={s.address_line1 ?? ""} /></div>
           <div className="md:col-span-2"><label className="label">Address line 2</label><input className="input" name="address_line2" defaultValue={s.address_line2 ?? ""} /></div>
           <div><label className="label">Town</label><input className="input" name="town" defaultValue={s.town ?? ""} /></div>
