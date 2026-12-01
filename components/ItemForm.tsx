@@ -5,6 +5,9 @@ import { useFormStatus } from "react-dom";
 import { saveItem, type SaveItemResult, type SavedItem } from "@/app/actions/items";
 import { createClient } from "@/lib/supabase/client";
 import { shrinkImage } from "@/lib/image";
+import { safeAction } from "@/lib/safe-action";
+
+const saveItemSafe = safeAction(saveItem);
 
 export type Pricing = { markupStandard: number; markupLevel2: number; level2Name: string };
 export type ItemRow = {
@@ -26,7 +29,7 @@ export function ItemForm({ item, initialText = "", suppliers, pricing, onSaved, 
   item?: ItemRow | null; initialText?: string; suppliers: string[]; pricing: Pricing;
   onSaved: (item: SavedItem) => void; onCancel: () => void;
 }) {
-  const [state, action] = useActionState<SaveItemResult, FormData>(saveItem, null);
+  const [state, action] = useActionState<SaveItemResult, FormData>(saveItemSafe, null);
   const [fromSupplier, setFromSupplier] = useState(!!item?.supplier);
   const [method, setMethod] = useState(item?.pricing_method ?? (item ? "manual" : "markup"));
   const [buy, setBuy] = useState(item?.buy_price != null ? String(Number(item.buy_price)) : "");

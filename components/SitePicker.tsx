@@ -5,6 +5,9 @@ import { useFormStatus } from "react-dom";
 import { Modal } from "@/components/Modal";
 import { quickAddSite, type QuickSiteResult } from "@/app/actions/customers";
 import { AddressFinder } from "@/components/AddressFinder";
+import { safeAction } from "@/lib/safe-action";
+
+const quickAddSiteSafe = safeAction(quickAddSite);
 
 type S = { id: string; name: string; postcode: string | null };
 
@@ -18,7 +21,7 @@ export function SitePicker({ customerId, sites, defaultValue, name = "site_id" }
   const [list, setList] = useState<S[]>(sites);
   const [value, setValue] = useState(defaultValue);
   const [open, setOpen] = useState(false);
-  const [state, action] = useActionState<QuickSiteResult, FormData>(quickAddSite, null);
+  const [state, action] = useActionState<QuickSiteResult, FormData>(quickAddSiteSafe, null);
 
   useEffect(() => {
     if (state?.ok) {

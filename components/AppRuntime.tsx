@@ -17,6 +17,19 @@ function toUnlock() {
 export function AppRuntime({ lockOn }: { lockOn: boolean }) {
   const path = usePathname();
   const [banner, setBanner] = useState<"install" | "lock" | null>(null);
+  const [update, setUpdate] = useState(false);
+
+  // A new version went live while this screen was open → offer a refresh
+  useEffect(() => {
+    const mine = process.env.NEXT_PUBLIC_BUILD_ID;
+    if (!mine || mine === "dev") return;
+    const check = () => fetch("/api/version", { cache: "no-store" }).then((r) => r.json()).then((j) => { if (j.v && j.v !== "dev" && j.v !== mine) setUpdate(true); }).catch(() => null);
+    const onVis = () => { if (document.visibilityState === "visible") check(); };
+    document.addEventListener("visibilitychange", onVis);
+    const t = setInterval(check, 5 * 60_000);
+    check();
+    return () => { document.removeEventListener("visibilitychange", onVis); clearInterval(t); };
+  }, []);
 
   useEffect(() => {
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => null);
@@ -56,6 +69,20 @@ export function AppRuntime({ lockOn }: { lockOn: boolean }) {
     else setBanner(phone && !seen("ft_hide_install_tip") ? "install" : null);
   }, [path, lockOn]);
 
+  if (update) {
+    return (
+      <div className="fixed inset-x-3 z-[60] rounded-xl border border-brand-green bg-white p-3 shadow-lg md:inset-x-auto md:right-6 md:w-96"
+        style={{ bottom: "calc(env(safe-area-inset-bottom) + 72px)" }}>
+        <div className="flex items-center gap-3">
+          <div className="min-w-0 flex-1 text-sm">
+            <div className="font-semibold">New version ready</div>
+            <div className="text-brand-mute">Save what you&apos;re doing, then refresh.</div>
+          </div>
+          <button type="button" onClick={() => location.reload()} className="btn-primary px-3 py-1.5 text-sm">Refresh</button>
+        </div>
+      </div>
+    );
+  }
   if (!banner) return null;
   const hide = () => {
     try { localStorage.setItem(banner === "install" ? "ft_hide_install_tip" : "ft_hide_lock_tip", "1"); } catch { /* ignore */ }

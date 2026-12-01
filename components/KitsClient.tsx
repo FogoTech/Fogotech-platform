@@ -8,6 +8,9 @@ import { InvoiceLines, type PriceItem } from "@/components/InvoiceLines";
 import type { Pricing } from "@/components/ItemForm";
 import type { Kit, Rate } from "@/lib/catalog";
 import { saveKit, type SaveKitResult } from "@/app/actions/items";
+import { safeAction } from "@/lib/safe-action";
+
+const saveKitSafe = safeAction(saveKit);
 
 const gbp = (n: number) => n.toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -22,7 +25,7 @@ export function KitsClient({ kits, priceList, suppliers, pricing, rates, archive
 }) {
   const router = useRouter();
   const [editing, setEditing] = useState<Kit | "new" | null>(null);
-  const [state, action] = useActionState<SaveKitResult, FormData>(saveKit, null);
+  const [state, action] = useActionState<SaveKitResult, FormData>(saveKitSafe, null);
   useEffect(() => { if (state?.ok) { setEditing(null); router.refresh(); } }, [state, router]);
   const k = editing === "new" ? null : editing;
 

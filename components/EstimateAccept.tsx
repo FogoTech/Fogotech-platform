@@ -3,6 +3,10 @@
 import { useActionState, useMemo, useState } from "react";
 import { createPortal, useFormStatus } from "react-dom";
 import { acceptOnline, declineOnline, type OnlineResult } from "@/app/actions/public-estimates";
+import { safeAction } from "@/lib/safe-action";
+
+const acceptOnlineSafe = safeAction(acceptOnline);
+const declineOnlineSafe = safeAction(declineOnline);
 
 export type PubLine = { id: string; kind: string; description: string; quantity: number; unit_price: number; line_total: number; optional: boolean; optional_label: string | null };
 
@@ -18,8 +22,8 @@ export function EstimateAccept({ token, lines, baseTotal, sectionSubtotals, open
   token: string; lines: PubLine[]; baseTotal: number; sectionSubtotals: boolean; open: boolean;
 }) {
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [accState, accAction] = useActionState<OnlineResult, FormData>(acceptOnline, null);
-  const [decState, decAction] = useActionState<OnlineResult, FormData>(declineOnline, null);
+  const [accState, accAction] = useActionState<OnlineResult, FormData>(acceptOnlineSafe, null);
+  const [decState, decAction] = useActionState<OnlineResult, FormData>(declineOnlineSafe, null);
   const [declining, setDeclining] = useState(false);
   const extra = useMemo(() => lines.filter((l) => l.optional && picked.has(l.id)).reduce((a, l) => a + Number(l.line_total), 0), [lines, picked]);
   const done = (accState?.ok && accState) || (decState?.ok && decState);

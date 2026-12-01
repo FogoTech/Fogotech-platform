@@ -4,6 +4,9 @@ import { useActionState, useEffect, useRef, useState } from "react";
 import { createPortal, useFormStatus } from "react-dom";
 import { quickAddCustomer, type QuickCustomerResult } from "@/app/actions/customers";
 import { AddressFinder } from "@/components/AddressFinder";
+import { safeAction } from "@/lib/safe-action";
+
+const quickAddCustomerSafe = safeAction(quickAddCustomer);
 
 type C = { id: string; name: string };
 
@@ -17,7 +20,7 @@ export function CustomerPicker({ customers, name = "customer_id" }: { customers:
   const [list, setList] = useState<C[]>(customers);
   const [value, setValue] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
-  const [state, action] = useActionState<QuickCustomerResult, FormData>(quickAddCustomer, null);
+  const [state, action] = useActionState<QuickCustomerResult, FormData>(quickAddCustomerSafe, null);
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
 
