@@ -4,14 +4,15 @@ import { Notice, PageHeader } from "@/components/ui";
 import { JOB_TYPES } from "@/lib/labels";
 import { SubmitButton } from "@/components/SubmitButton";
 import { londonLocalToIso } from "@/lib/time";
+import { CustomerSitePicker } from "@/components/CustomerSitePicker";
 
 async function createJob(formData: FormData) {
   "use server";
   const { supabase, profile } = await requireProfile(["office"]);
   const get = (k: string) => String(formData.get(k) ?? "").trim() || null;
-  const siteValue = get("site_id");
-  const [customer_id, chosenSite] = siteValue?.includes(":") ? siteValue.split(":") : [get("customer_id"), null];
-  let site_id = chosenSite || null;
+  const customer_id = get("customer_id");
+  if (!customer_id) redirect(`/office/jobs/new?error=${encodeURIComponent("Choose the customer")}`);
+  let site_id = get("site_id");
   if (!site_id && customer_id) {
     // If the customer only has one site, use it
     const { data: only } = await supabase.from("sites").select("id").eq("customer_id", customer_id).limit(2);
@@ -44,7 +45,7 @@ export default async function NewOfficeJob({ searchParams }: { searchParams: Pro
   const start = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(sp.start ?? "") ? sp.start! : "";
   const endDefault = start ? `${start.slice(0, 11)}${String(Math.min(23, Number(start.slice(11, 13)) + 2)).padStart(2, "0")}${start.slice(13)}` : "";
   const siteOwner = sp.site ? customers?.find((c) => (c.sites ?? []).some((s: { id: string }) => s.id === sp.site)) : undefined;
-  const preselect = siteOwner ? `${siteOwner.id}:${sp.site}` : sp.customer && customers?.some((c) => c.id === sp.customer) ? `${sp.customer}:` : "";
+  const preCustomer = siteOwner ? siteOwner.id : sp.customer && customers?.some((c) => c.id === sp.customer) ? sp.customer : "";
   const back = siteOwner ? `/office/sites/${sp.site}` : sp.customer ? `/office/customers/${sp.customer}` : null;
 
   return (
@@ -56,20 +57,8 @@ export default async function NewOfficeJob({ searchParams }: { searchParams: Pro
         <Notice>Add a customer first under <a className="underline" href="/office/customers">Customers</a>.</Notice>
       ) : (
         <form action={createJob} className="card max-w-2xl space-y-4">
-          <div>
-            <label className="label">Customer &amp; site</label>
-            <select className="input" name="site_id" required defaultValue={preselect}>
-              <option value="" disabled>Choose…</option>
-              {customers.map((c) => (
-                <optgroup key={c.id} label={c.name}>
-                  <option value={`${c.id}:`}>{c.name} (no specific site)</option>
-                  {(c.sites ?? []).map((s: { id: string; name: string; postcode: string | null }) => (
-                    <option key={s.id} value={`${c.id}:${s.id}`}>{c.name} · {s.name}{s.postcode ? ` (${s.postcode})` : ""}</option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
-          </div>
+          <CustomerSitePicker customers={(customers ?? []).map((c) => ({ id: c.id, name: c.name, sites: (c.sites ?? []) as { id: string; name: string; postcode: string | null }[] }))}
+            defaultCustomer={preCustomer} defaultSite={siteOwner ? sp.site : ""} />
           <div>
             <label className="label">Type of job</label>
             <select className="input" name="job_type" required>
