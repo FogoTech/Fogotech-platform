@@ -259,3 +259,120 @@ function PinForm({ busy, onSave, onCancel }: { busy: boolean; onSave: (pin: stri
     </div>
   );
 }
+
+// ---------------- Notifications ----------------
+const PREFS: Record<string, { key: string; label: string }[]> = {
+  office: [
+    { key: "enquiries", label: "New website enquiries" },
+    { key: "estimates", label: "Estimates accepted or declined online" },
+    { key: "customer_jobs", label: "Jobs logged by customers" },
+    { key: "assigned", label: "Enquiries assigned to me" },
+    { key: "jobs", label: "Jobs assigned to me" },
+  ],
+  engineer: [{ key: "jobs", label: "New jobs assigned to me" }],
+};
+
+const b64uBytes = (s: string) => {
+  const t = s.replace(/-/g, "+").replace(/_/g, "/");
+  return Uint8Array.from(atob(t + "===".slice((t.length + 3) % 4)), (c) => c.charCodeAt(0));
+};
+const bytesB64u = (b: ArrayBuffer | null) =>
+  b ? btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "") : "";
+
+export function NotificationSettings({ role }: { role: string }) {
+  const list = PREFS[role];
+  const [state, setState] = useState<"loading" | "unsupported" | "ios-install" | "blocked" | "off" | "on">("loading");
+  const [prefs, setPrefs] = useState<Record<string, boolean>>({});
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
+
+  const check = useCallback(async () => {
+    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+    if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
+      setState(ios && !isStandalone() ? "ios-install" : "unsupported");
+      return;
+    }
+    const { pushStatus } = await import("@/app/actions/push");
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    const s = await pushStatus(sub?.endpoint ?? null);
+    setPrefs(s.prefs);
+    if (Notification.permission === "denied") setState("blocked");
+    else setState(sub && s.subscribed ? "on" : "off");
+  }, []);
+  useEffect(() => { if (list) check(); }, [check, list]);
+  if (!list) return null;
+
+  const turnOn = async () => {
+    setBusy(true); setMsg(null);
+    try {
+      const { pushKey, saveSubscription } = await import("@/app/actions/push");
+      const perm = await Notification.requestPermission();
+      if (perm !== "granted") { setState(perm === "denied" ? "blocked" : "off"); return; }
+      const key = await pushKey();
+      if (!key) throw new Error("Couldn't set up notifications – please try again");
+      const reg = await navigator.serviceWorker.ready;
+      const sub = (await reg.pushManager.getSubscription()) ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uBytes(key) }));
+      const r = await saveSubscription({ endpoint: sub.endpoint, p256dh: bytesB64u(sub.getKey("p256dh")), auth: bytesB64u(sub.getKey("auth")) }, navigator.userAgent);
+      if (!r.ok) throw new Error(r.error || "Couldn't save");
+      setState("on"); setMsg({ tone: "ok", text: "Notifications are on for this phone." });
+    } catch (e) {
+      setMsg({ tone: "err", text: (e as Error)?.message || "That didn't work" });
+    } finally { setBusy(false); }
+  };
+  const turnOff = async () => {
+    setBusy(true); setMsg(null);
+    const { removeSubscription } = await import("@/app/actions/push");
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    if (sub) { await removeSubscription(sub.endpoint); await sub.unsubscribe().catch(() => null); }
+    setState("off"); setBusy(false);
+  };
+  const test = async () => {
+    setBusy(true); setMsg(null);
+    const { sendTestPush } = await import("@/app/actions/push");
+    const r = await sendTestPush();
+    setMsg(r.ok ? { tone: "ok", text: "Sent – it should pop up in a few seconds." } : { tone: "err", text: r.error || "Couldn't send" });
+    setBusy(false);
+  };
+  const toggle = async (key: string, on: boolean) => {
+    setPrefs((p) => ({ ...p, [key]: on }));
+    const { setNotifyPref } = await import("@/app/actions/push");
+    await setNotifyPref(key, on);
+  };
+
+  return (
+    <section className="card">
+      <h2 className="text-lg font-semibold">Notifications</h2>
+      {state === "loading" && <p className="mt-2 text-sm text-brand-mute">Checking…</p>}
+      {state === "ios-install" && <p className="mt-2 text-sm text-brand-mute">On iPhone, notifications only work in the installed app. Add it to your home screen (see above), open it from there, then turn notifications on here.</p>}
+      {state === "unsupported" && <p className="mt-2 text-sm text-brand-mute">This browser can&apos;t show notifications. Use the installed app on your phone, or Chrome / Edge on a computer.</p>}
+      {state === "blocked" && <p className="mt-2 text-sm text-red-800">Notifications are blocked for FogoTech. Allow them in your phone&apos;s settings (Settings → Notifications → FogoTech, or the site settings in Chrome), then come back here.</p>}
+      {state === "off" && (
+        <>
+          <p className="mt-2 text-sm text-brand-mute">Get a notification on this phone when something needs you.</p>
+          <button type="button" disabled={busy} onClick={turnOn} className="btn-primary mt-3">{busy ? "Turning on…" : "Turn on notifications"}</button>
+        </>
+      )}
+      {msg && <p className={`mt-3 rounded-lg px-3 py-2 text-sm ${msg.tone === "ok" ? "bg-brand-green-light text-brand-green-dark" : "bg-red-50 text-red-800"}`}>{msg.text}</p>}
+      {state === "on" && (
+        <>
+          <p className="mt-2 text-sm text-brand-green">✓ On for this phone</p>
+          <div className="mt-3 divide-y divide-brand-line rounded-xl border border-brand-line">
+            {list.map((p) => (
+              <label key={p.key} className="flex cursor-pointer items-center justify-between gap-3 px-4 py-3 text-sm">
+                <span>{p.label}</span>
+                <input type="checkbox" checked={prefs[p.key] !== false} onChange={(e) => toggle(p.key, e.target.checked)} className="h-5 w-5 accent-brand-green" />
+              </label>
+            ))}
+          </div>
+          <p className="mt-2 text-xs text-brand-mute">These choices apply to all your phones.</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button type="button" disabled={busy} onClick={test} className="btn-secondary">Send a test</button>
+            <button type="button" disabled={busy} onClick={turnOff} className="btn-secondary">Turn off on this phone</button>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}

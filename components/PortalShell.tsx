@@ -51,7 +51,7 @@ const TABS: Record<Profile["role"], Tab[]> = {
 };
 
 const ACCOUNT: NavItem[] = [
-  { href: "/account/app", label: "App & unlock", icon: "📱" },
+  { href: "/account/app", label: "App settings", icon: "📱" },
   { href: "/account/password", label: "Change password", icon: "🔒" },
 ];
 
@@ -84,7 +84,7 @@ export async function PortalShell({ profile, children }: { profile: Profile; chi
           <div className="text-xs font-semibold uppercase tracking-wide text-brand-gold-dark">{ROLE_LABEL[profile.role]}</div>
           <div className="truncate">{profile.full_name || profile.email}</div>
           <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-brand-mute">
-            <Link href="/account/app" className="hover:text-brand-green-dark">App &amp; unlock</Link>
+            <Link href="/account/app" className="hover:text-brand-green-dark">App settings</Link>
             <form action="/auth/signout" method="post">
               <button className="hover:text-brand-green-dark">Sign out</button>
             </form>
