@@ -71,6 +71,26 @@ Deno.serve(async (req) => {
       return Response.json({ ok: true });
     }
 
+    if (body.type === "estimate_response" && body.quote_id) {
+      // Only for a fresh online reply, and only once
+      const { data: claimed } = await db.from("quotes").update({ online_notified_at: new Date().toISOString() })
+        .eq("id", body.quote_id).eq("responded_via", "online").is("online_notified_at", null)
+        .select("id, quote_number, status, total, reference, responded_by_name, response_note, customers(name)");
+      // deno-lint-ignore no-explicit-any
+      const q = claimed?.[0] as any;
+      if (!q) return Response.json({ skipped: true });
+      const { data: ev } = await db.from("quote_events").select("detail").eq("quote_id", q.id).order("created_at", { ascending: false }).limit(1);
+      const accepted = q.status === "accepted";
+      await send(`${q.quote_number} ${accepted ? "accepted" : "declined"} – ${q.customers?.name ?? ""}`,
+        wrap(`<h2 style="margin-top:0">Estimate ${esc(q.quote_number)} ${accepted ? "accepted" : "declined"}</h2>
+          <p><strong>${esc(q.customers?.name)}</strong>${q.reference ? ` – ${esc(q.reference)}` : ""}</p>
+          <p>${esc(ev?.[0]?.detail ?? "")}</p>
+          ${accepted ? `<p>Accepted total <strong>£${Number(q.total).toFixed(2)}</strong>. It's in the Accepted tab – create the job from the estimate when you're ready.</p>` : ""}
+          ${q.response_note ? `<p style="background:#f5f5f4;padding:10px;border-radius:8px;white-space:pre-wrap">${esc(q.response_note)}</p>` : ""}
+          ${button(`${SITE_URL}/office/estimates/${q.id}`, "Open the estimate")}`));
+      return Response.json({ ok: true });
+    }
+
     return Response.json({ skipped: true });
   } catch (err) {
     console.error(err);

@@ -51,7 +51,7 @@ export async function createEstimate(formData: FormData) {
   redirect(`/office/estimates/${data!.id}`);
 }
 
-type LineIn = { kind?: string; description?: string; quantity?: number | string; unit_price?: number | string; image_path?: string | null; show_image?: boolean; labour_rate_id?: string | null };
+type LineIn = { kind?: string; description?: string; quantity?: number | string; unit_price?: number | string; image_path?: string | null; show_image?: boolean; labour_rate_id?: string | null; optional?: boolean; optional_label?: string | null };
 
 export async function saveEstimate(formData: FormData) {
   const { supabase } = await requireProfile(["office"]);
@@ -82,6 +82,8 @@ export async function saveEstimate(formData: FormData) {
         unit_price: kind === "item" ? Math.round((Number(l.unit_price) || 0) * 100) / 100 : 0, vat_rate: 0,
         image_path: kind === "item" ? l.image_path ?? null : null, show_image: kind === "item" && !!l.image_path && !!l.show_image,
         labour_rate_id: kind === "item" ? l.labour_rate_id ?? null : null,
+        optional: kind === "item" && !!l.optional,
+        optional_label: kind === "item" && l.optional ? (String(l.optional_label ?? "").trim() || "Optional upgrade").slice(0, 60) : null,
       };
     }).filter((l) => l.description || l.unit_price);
     const del = await supabase.from("quote_lines").delete().eq("quote_id", id);
@@ -103,15 +105,34 @@ export async function saveEstimate(formData: FormData) {
   redirect(`${back}?saved=1${locked?.length ? "&locked=1" : ""}`);
 }
 
-/** Accept: creates the job (or links an existing one) and opens it. */
+/** Accept (office): marks it accepted and adds in the optional lines the customer confirmed. No job yet. */
 export async function acceptEstimate(formData: FormData) {
+  const { supabase, profile } = await requireProfile(["office"]);
+  const id = String(formData.get("id"));
+  const chosen = formData.getAll("optional").map(String);
+  const { data: opts } = chosen.length
+    ? await supabase.from("quote_lines").select("id, description").eq("quote_id", id).eq("optional", true).in("id", chosen)
+    : { data: [] as { id: string; description: string }[] };
+  if (opts?.length) await supabase.from("quote_lines").update({ optional: false }).in("id", opts.map((o) => o.id));
+  await supabase.from("quotes").update({
+    status: "accepted", accepted_at: new Date().toISOString(), declined_at: null, responded_via: "office",
+    responded_by_name: String(formData.get("name") ?? "").trim() || null,
+  }).eq("id", id);
+  const added = (opts ?? []).map((o) => o.description.split("\n")[0]).join(", ");
+  await supabase.from("quote_events").insert({ quote_id: id, kind: "accepted", created_by: profile.id,
+    detail: `Marked accepted by the office${added ? ` – added: ${added}` : ""}` });
+  redirect(`/office/estimates/${id}?accepted=1`);
+}
+
+/** Creates the job for an accepted estimate (or links an existing one) when the office is ready. */
+export async function createJobFromEstimate(formData: FormData) {
   const { supabase, profile } = await requireProfile(["office"]);
   const id = String(formData.get("id"));
   const target = String(formData.get("job") ?? "new");
   const { data: q } = await supabase.from("quotes").select("*").eq("id", id).single();
   if (!q) redirect("/office/estimates");
-  const { data: lines } = await supabase.from("quote_lines").select("kind, description, quantity, unit_price, line_total").eq("quote_id", id).order("sort_order");
-  const sections = sectionsOf(lines ?? []).map((s) => s.heading?.description).filter(Boolean);
+  const { data: lines } = await supabase.from("quote_lines").select("kind, description, quantity, unit_price, line_total, optional").eq("quote_id", id).order("sort_order");
+  const sections = sectionsOf((lines ?? []).filter((l) => !l.optional)).map((s) => s.heading?.description).filter(Boolean);
 
   let jobId = target !== "new" ? target : null;
   if (jobId) {
@@ -123,13 +144,12 @@ export async function acceptEstimate(formData: FormData) {
       title: q!.reference || `Work as per estimate ${q!.quote_number}`,
       description: [`As per estimate ${q!.quote_number} (£${Number(q!.total).toFixed(2)}).`, sections.length ? `Sections: ${sections.join(", ")}` : ""].filter(Boolean).join("\n"),
       job_type: "new_install", status: "awaiting_schedule", created_by: profile.id,
-    }).select("id, job_number").single();
+    }).select("id").single();
     if (error) redirect(`/office/estimates/${id}?error=${enc(error.message)}`);
     jobId = job!.id;
   }
-  await supabase.from("quotes").update({ status: "accepted", accepted_at: new Date().toISOString(), declined_at: null }).eq("id", id);
   const { data: j } = await supabase.from("jobs").select("job_number").eq("id", jobId!).single();
-  await supabase.from("quote_events").insert({ quote_id: id, kind: "accepted", created_by: profile.id, detail: `Accepted – job ${j?.job_number ?? ""} ${target === "new" ? "created" : "linked"}` });
+  await supabase.from("quote_events").insert({ quote_id: id, kind: "job", created_by: profile.id, detail: `Job ${j?.job_number ?? ""} ${target === "new" ? "created" : "linked"}` });
   redirect(`/office/jobs/${jobId}`);
 }
 
@@ -170,7 +190,7 @@ export async function copyEstimate(formData: FormData) {
     show_section_subtotals: q!.show_section_subtotals, status: "draft", created_by: profile.id,
   }).select("id").single();
   if (error) redirect(`/office/estimates/${id}?error=${enc(error.message)}`);
-  const { data: lines } = await supabase.from("quote_lines").select("kind, description, quantity, unit_price, sort_order, image_path, show_image, labour_rate_id").eq("quote_id", id);
+  const { data: lines } = await supabase.from("quote_lines").select("kind, description, quantity, unit_price, sort_order, image_path, show_image, labour_rate_id, optional, optional_label").eq("quote_id", id);
   if (lines?.length) await supabase.from("quote_lines").insert(lines.map((l) => ({ ...l, quote_id: copy!.id, vat_rate: 0 })));
   redirect(`/office/estimates/${copy!.id}`);
 }
@@ -192,7 +212,7 @@ export async function invoiceFromEstimate(formData: FormData) {
   if (!chosen.size) redirect(`/office/invoices/from-estimate?job=${jobId}&error=${enc("Tick at least one section")}`);
 
   const { data: q } = await supabase.from("quotes").select("quote_number, reference, bill_to").eq("id", job!.quote_id!).single();
-  const { data: lines } = await supabase.from("quote_lines").select("id, kind, description, quantity, unit_price, line_total, invoice_id, sort_order, labour_rate_id")
+  const { data: lines } = await supabase.from("quote_lines").select("id, kind, description, quantity, unit_price, line_total, invoice_id, sort_order, labour_rate_id, optional")
     .eq("quote_id", job!.quote_id!).order("sort_order");
   const sections = sectionsOf(lines ?? []);
   const picked = sections.filter((s, i) => chosen.has(String(i)) && !s.lines.some((l) => l.invoice_id));

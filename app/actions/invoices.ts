@@ -27,7 +27,7 @@ export async function createInvoice(formData: FormData) {
     if (!job) redirect("/office/invoices?error=Job%20not%20found");
     // Job from an estimate: choose which sections to invoice (unless a blank invoice was asked for)
     if (job!.quote_id && formData.get("blank") !== "1") {
-      const { data: open } = await supabase.from("quote_lines").select("id").eq("quote_id", job!.quote_id).eq("kind", "item").is("invoice_id", null).limit(1);
+      const { data: open } = await supabase.from("quote_lines").select("id").eq("quote_id", job!.quote_id).eq("kind", "item").eq("optional", false).is("invoice_id", null).limit(1);
       if (open?.length) redirect(`/office/invoices/from-estimate?job=${jobId}`);
     }
     customerId = job!.customer_id; siteId = job!.site_id; reference = job!.title;

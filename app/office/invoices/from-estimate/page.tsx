@@ -15,7 +15,7 @@ export default async function FromEstimate({ searchParams }: { searchParams: Pro
   if (!job?.quote_id) notFound();
   const [{ data: q }, { data: lines }] = await Promise.all([
     supabase.from("quotes").select("id, quote_number, reference, total").eq("id", job.quote_id).single(),
-    supabase.from("quote_lines").select("id, kind, description, quantity, unit_price, line_total, invoice_id, invoices(invoice_number)").eq("quote_id", job.quote_id).order("sort_order"),
+    supabase.from("quote_lines").select("id, kind, description, quantity, unit_price, line_total, invoice_id, optional, invoices(invoice_number)").eq("quote_id", job.quote_id).order("sort_order"),
   ]);
   const sections = sectionsOf((lines ?? []) as unknown as { id: string; kind: string; description: string | null; quantity: number; unit_price: number; line_total: number; invoice_id: string | null; invoices: { invoice_number: string } | null }[]);
 

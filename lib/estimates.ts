@@ -22,10 +22,12 @@ export function addDays(date: string, days: number) {
   return d.toISOString().slice(0, 10);
 }
 
-export type DocLine = { id?: string; kind: string; description: string | null; quantity: number | string; unit_price: number | string; line_total: number | string; invoice_id?: string | null };
+export type DocLine = { id?: string; kind: string; description: string | null; quantity: number | string; unit_price: number | string; line_total: number | string; invoice_id?: string | null; optional?: boolean };
 
-/** Splits lines into sections: each heading starts a new one; lines before the first heading form an untitled section. */
-export function sectionsOf<T extends DocLine>(lines: T[]) {
+/** Splits lines into sections: each heading starts a new one; lines before the first heading form an untitled section.
+ *  Optional lines the customer didn't take are left out. */
+export function sectionsOf<T extends DocLine>(all: T[]) {
+  const lines = all.filter((l) => !l.optional);
   const out: { heading: T | null; lines: T[]; total: number }[] = [];
   for (const l of lines) {
     if (l.kind === "heading" || !out.length) out.push({ heading: l.kind === "heading" ? l : null, lines: [], total: 0 });

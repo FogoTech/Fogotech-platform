@@ -7,7 +7,7 @@ import { ItemForm, type Pricing } from "@/components/ItemForm";
 import type { SavedItem } from "@/app/actions/items";
 import type { Kit, Rate } from "@/lib/catalog";
 
-export type Line = { kind: "item" | "heading" | "text"; description: string; quantity: string; unit_price: string; image_path?: string | null; image_url?: string | null; show_image?: boolean; labour_rate_id?: string | null };
+export type Line = { kind: "item" | "heading" | "text"; description: string; quantity: string; unit_price: string; image_path?: string | null; image_url?: string | null; show_image?: boolean; labour_rate_id?: string | null; optional?: boolean; optional_label?: string | null };
 export type PriceItem = { d: string; p: number; img?: string | null; url?: string | null };
 
 const gbp = (n: number) => n.toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -77,9 +77,9 @@ function ItemPicker({ value, onChange, onPick, priceList, onNewItem }: {
 }
 
 /** Editable invoice/estimate lines. Saves as JSON in a hidden field called lines_json. */
-export function InvoiceLines({ initial, priceList, amountPaid = 0, sectionsHint = false, suppliers = [], pricing, allowImages = false, rates = [], kits = [], forKit = false }: {
+export function InvoiceLines({ initial, priceList, amountPaid = 0, sectionsHint = false, suppliers = [], pricing, allowImages = false, allowOptional = false, rates = [], kits = [], forKit = false }: {
   initial: Line[]; priceList: PriceItem[]; amountPaid?: number; sectionsHint?: boolean; suppliers?: string[]; pricing: Pricing; allowImages?: boolean;
-  rates?: Rate[]; kits?: Kit[]; forKit?: boolean;
+  rates?: Rate[]; kits?: Kit[]; forKit?: boolean; allowOptional?: boolean;
 }) {
   const [kitOpen, setKitOpen] = useState(false);
   const [kitQ, setKitQ] = useState("");
@@ -110,7 +110,10 @@ export function InvoiceLines({ initial, priceList, amountPaid = 0, sectionsHint 
     const copy = [...ls]; [copy[i], copy[j]] = [copy[j], copy[i]]; return copy;
   });
   const amount = (l: Line) => (l.kind === "item" ? Math.round((Number(l.quantity) || 0) * (Number(l.unit_price) || 0) * 100) / 100 : 0);
-  const subtotal = lines.reduce((a, l) => a + amount(l), 0);
+  // Optional lines show their price but stay out of subtotals and the total
+  const counted = (l: Line) => (l.optional ? 0 : amount(l));
+  const subtotal = lines.reduce((a, l) => a + counted(l), 0);
+  const optionalTotal = lines.reduce((a, l) => a + (l.optional ? amount(l) : 0), 0);
   // Subtotal of the section each line belongs to, shown after the last line of a section
   const sectionEnds = new Map<number, number>();
   {
@@ -118,18 +121,19 @@ export function InvoiceLines({ initial, priceList, amountPaid = 0, sectionsHint 
     let run = 0, started = lines.some((l) => l.kind === "heading"), last = -1;
     lines.forEach((l, i) => {
       if (l.kind === "heading") { if (started && last >= 0 && lines[last].kind !== "heading") sectionEnds.set(last, run); run = 0; started = true; }
-      run += amount(l); last = i;
+      run += counted(l); last = i;
     });
     if (started && last >= 0) sectionEnds.set(last, run);
   }
 
   return (
     <div>
+      <datalist id="optional-labels"><option value="Optional upgrade" /><option value="Optional additional" /><option value="Recommended" /></datalist>
       <input type="hidden" name="lines_json" value={JSON.stringify(lines.map(({ image_url: _u, ...l }) => l))} />
 
       <div className="space-y-2">
         {lines.map((l, i) => (
-          <div key={i} className={`rounded-lg border p-2 ${l.kind === "heading" ? "mt-4 border-brand-gold bg-brand-gold-light/40" : l.kind === "text" ? "border-dashed border-brand-line bg-brand-bg" : "border-brand-line bg-white"}`}>
+          <div key={i} className={`rounded-lg border p-2 ${l.kind === "heading" ? "mt-4 border-brand-gold bg-brand-gold-light/40" : l.kind === "text" ? "border-dashed border-brand-line bg-brand-bg" : l.optional ? "border-amber-400 bg-amber-50" : "border-brand-line bg-white"}`}>
             {l.kind === "heading" ? (
               <input className="input font-semibold" value={l.description} placeholder="Section heading, e.g. First fix, CCTV or ADDITIONALS"
                 onChange={(e) => set(i, { description: e.target.value })} />
@@ -157,6 +161,21 @@ export function InvoiceLines({ initial, priceList, amountPaid = 0, sectionsHint 
                 <input className="input col-span-4 self-start md:col-span-2" inputMode="decimal" value={l.unit_price} placeholder="Unit £" aria-label="Unit price"
                   onChange={(e) => set(i, { unit_price: e.target.value })} />
                 <div className="col-span-5 self-center text-right text-sm font-semibold md:col-span-3">£{gbp(amount(l))}</div>
+              </div>
+            )}
+            {allowOptional && l.kind === "item" && (
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" checked={!!l.optional} className="h-5 w-5 accent-amber-600"
+                    onChange={(e) => set(i, { optional: e.target.checked, optional_label: e.target.checked ? l.optional_label || "Optional upgrade" : l.optional_label })} />
+                  Optional – not in the total
+                </label>
+                {l.optional && (
+                  <>
+                    <input className="input h-9 max-w-64 py-1 text-sm" list="optional-labels" value={l.optional_label ?? ""} aria-label="Optional label"
+                      placeholder="Optional upgrade" onChange={(e) => set(i, { optional_label: e.target.value })} />
+                  </>
+                )}
               </div>
             )}
             {allowImages && l.kind === "item" && l.image_path && (
@@ -192,6 +211,7 @@ export function InvoiceLines({ initial, priceList, amountPaid = 0, sectionsHint 
       <div className="mt-4 ml-auto max-w-xs space-y-1 text-sm">
         <div className="flex justify-between"><span>Subtotal</span><span>£{gbp(subtotal)}</span></div>
         <div className="flex justify-between font-semibold"><span>Total</span><span>£{gbp(subtotal)}</span></div>
+        {optionalTotal > 0 && <div className="flex justify-between text-amber-800"><span>Optional items (not in total)</span><span>£{gbp(optionalTotal)}</span></div>}
         {amountPaid > 0 && (
           <>
             <div className="flex justify-between text-brand-mute"><span>Less amount paid</span><span>£{gbp(amountPaid)}</span></div>

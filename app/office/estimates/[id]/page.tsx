@@ -5,14 +5,14 @@ import { Notice } from "@/components/ui";
 import { SubmitButton } from "@/components/SubmitButton";
 import { SitePicker } from "@/components/SitePicker";
 import { InvoiceLines, type Line } from "@/components/InvoiceLines";
-import { saveEstimate, acceptEstimate, declineEstimate, reopenEstimate, deleteDraftEstimate, copyEstimate } from "@/app/actions/estimates";
+import { saveEstimate, acceptEstimate, createJobFromEstimate, declineEstimate, reopenEstimate, deleteDraftEstimate, copyEstimate } from "@/app/actions/estimates";
 import { ESTIMATE_STYLE, estimateStatus, todayLondon } from "@/lib/estimates";
 import { formatDate, formatDateTime } from "@/lib/labels";
 import { money } from "@/lib/money";
 import { loadCatalog } from "@/lib/catalog";
 
 export default async function EstimatePage({ params, searchParams }: {
-  params: Promise<{ id: string }>; searchParams: Promise<{ error?: string; saved?: string; sent?: string; locked?: string }>;
+  params: Promise<{ id: string }>; searchParams: Promise<{ error?: string; saved?: string; sent?: string; locked?: string; accepted?: string }>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
@@ -22,7 +22,7 @@ export default async function EstimatePage({ params, searchParams }: {
   const customer = q.customers as unknown as { id: string; name: string; email: string | null };
 
   const [{ data: lines }, { data: events }, { data: sites }, { data: jobs }, { data: invoices }, { data: openJobs }] = await Promise.all([
-    supabase.from("quote_lines").select("kind, description, quantity, unit_price, invoice_id, image_path, show_image, labour_rate_id").eq("quote_id", id).order("sort_order"),
+    supabase.from("quote_lines").select("kind, description, quantity, unit_price, invoice_id, image_path, show_image, labour_rate_id, optional, optional_label").eq("quote_id", id).order("sort_order"),
     supabase.from("quote_events").select("kind, detail, created_at").eq("quote_id", id).order("created_at", { ascending: false }),
     supabase.from("sites").select("id, name, postcode").eq("customer_id", customer.id).order("name"),
     supabase.from("jobs").select("id, job_number, title, status").eq("quote_id", id),
@@ -33,9 +33,11 @@ export default async function EstimatePage({ params, searchParams }: {
   const initial: Line[] = (lines ?? []).map((l) => {
     const k = (l.kind === "heading" || l.kind === "text" ? l.kind : "item") as Line["kind"];
     return { kind: k, description: l.description ?? "", quantity: k === "item" ? String(Number(l.quantity)) : "", unit_price: k === "item" ? String(Number(l.unit_price)) : "",
-      image_path: l.image_path, image_url: picUrl(l.image_path), show_image: l.show_image, labour_rate_id: l.labour_rate_id };
+      image_path: l.image_path, image_url: picUrl(l.image_path), show_image: l.show_image, labour_rate_id: l.labour_rate_id, optional: l.optional, optional_label: l.optional_label };
   });
   const locked = (lines ?? []).some((l) => l.invoice_id);
+  const { data: optionalLines0 } = await supabase.from("quote_lines").select("id, description, line_total").eq("quote_id", id).eq("optional", true).order("sort_order");
+  const optionalLines = optionalLines0 ?? [];
   const view = estimateStatus(q);
   const st = ESTIMATE_STYLE[view];
 
@@ -54,6 +56,7 @@ export default async function EstimatePage({ params, searchParams }: {
       </div>
       {sp.error && <Notice tone="error">{sp.error}</Notice>}
       {sp.saved && <Notice tone="success">Saved.{sp.locked ? " Lines weren't changed because part of this estimate is already invoiced." : ""}</Notice>}
+      {sp.accepted && <Notice tone="success">Marked as accepted. Create the job below when you&apos;re ready.</Notice>}
       {sp.sent && <Notice tone="success">Estimate emailed to {q.sent_to}. A copy went to the office inbox.</Notice>}
 
       {((jobs ?? []).length > 0 || (invoices ?? []).length > 0) && (
@@ -69,11 +72,20 @@ export default async function EstimatePage({ params, searchParams }: {
           <form action={acceptEstimate} className="space-y-2">
             <input type="hidden" name="id" value={id} />
             <div className="font-semibold">Customer accepted?</div>
-            <select className="input" name="job" defaultValue="new">
-              <option value="new">Create a new job from this estimate</option>
-              {(openJobs ?? []).map((j) => <option key={j.id} value={j.id}>Link to {j.job_number} {j.title}</option>)}
-            </select>
-            <SubmitButton className="btn-primary" pendingText="Saving…">Accepted – go to the job</SubmitButton>
+            {optionalLines.length > 0 && (
+              <div className="space-y-1 rounded-lg bg-amber-50 p-2 text-sm">
+                <div className="text-xs font-semibold text-amber-800">Tick the optional items they confirmed:</div>
+                {optionalLines.map((o) => (
+                  <label key={o.id} className="flex items-start gap-2">
+                    <input type="checkbox" name="optional" value={o.id} className="mt-0.5 h-5 w-5 accent-amber-600" />
+                    <span>{(o.description ?? "").split("\n")[0]} <span className="text-brand-mute">· {money(o.line_total)}</span></span>
+                  </label>
+                ))}
+              </div>
+            )}
+            <input className="input" name="name" placeholder="Who accepted (optional)" />
+            <SubmitButton className="btn-primary" pendingText="Saving…">Mark as accepted</SubmitButton>
+            <p className="text-xs text-brand-mute">Customers can also accept online from the link in the estimate email.</p>
           </form>
           <form action={declineEstimate} className="space-y-2">
             <input type="hidden" name="id" value={id} />
@@ -82,6 +94,18 @@ export default async function EstimatePage({ params, searchParams }: {
             <SubmitButton className="btn-outline" pendingText="Saving…">Mark as declined</SubmitButton>
           </form>
         </div>
+      )}
+      {view === "accepted" && !(jobs ?? []).length && (
+        <form action={createJobFromEstimate} className="card mb-4 space-y-2 border-brand-green">
+          <input type="hidden" name="id" value={id} />
+          <div className="font-semibold">Accepted{q.responded_by_name ? ` by ${q.responded_by_name}` : ""}{q.responded_via === "online" ? " online" : ""} – ready to create the job?</div>
+          {q.response_note && <p className="rounded bg-brand-bg p-2 text-sm">&ldquo;{q.response_note}&rdquo;</p>}
+          <select className="input" name="job" defaultValue="new">
+            <option value="new">Create a new job from this estimate</option>
+            {(openJobs ?? []).map((j) => <option key={j.id} value={j.id}>Link to {j.job_number} {j.title}</option>)}
+          </select>
+          <SubmitButton className="btn-gold" pendingText="Creating…">Create job</SubmitButton>
+        </form>
       )}
       {(view === "accepted" || view === "declined") && (
         <form action={reopenEstimate} className="mb-4">
@@ -115,7 +139,7 @@ export default async function EstimatePage({ params, searchParams }: {
             <div className="rounded-lg bg-brand-gold-light p-3 text-sm text-brand-gold-dark">
               Part of this estimate has been invoiced, so its lines are locked. Use &quot;Copy to a new estimate&quot; below to make changes.
             </div>
-          ) : <InvoiceLines initial={initial} priceList={priceList} suppliers={suppliers} pricing={pricing} rates={rates} kits={kits} sectionsHint allowImages />}
+          ) : <InvoiceLines initial={initial} priceList={priceList} suppliers={suppliers} pricing={pricing} rates={rates} kits={kits} sectionsHint allowImages allowOptional />}
           <label className="mt-3 flex items-center gap-2 text-sm">
             <input type="checkbox" name="show_section_subtotals" defaultChecked={q.show_section_subtotals} className="h-5 w-5 accent-brand-green" />
             Show a subtotal under each section on the PDF

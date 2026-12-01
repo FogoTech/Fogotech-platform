@@ -8,7 +8,7 @@ export type InvoiceInput = {
   estimate?: { validDays: number; terms: string | null };
   invoice: { invoice_number: string; issue_date: string | null; due_date: string | null; terms: string | null; bill_to: string | null;
     reference: string | null; notes: string | null; total: number; amount_paid: number; status: string };
-  lines: { kind: string; description: string | null; quantity: number; unit_price: number; line_total: number; image?: Uint8Array | null }[];
+  lines: { kind: string; description: string | null; quantity: number; unit_price: number; line_total: number; image?: Uint8Array | null; optional?: boolean; optional_label?: string | null }[];
   site: { name: string | null; address_line1?: string | null; address_line2?: string | null; town?: string | null; postcode?: string | null } | null;
   jobNumber: string | null;
   customerName: string;
@@ -29,6 +29,7 @@ export async function buildInvoicePdf(L: any, d: InvoiceInput): Promise<Uint8Arr
   const MUTE = rgb(0.37, 0.42, 0.39);
   const TINT = rgb(0.914, 0.945, 0.902);
   const RED = rgb(0.86, 0.2, 0.15);
+  const AMBER_BG = rgb(0xfa / 255, 0xee / 255, 0xda / 255), AMBER_BAR = rgb(0xba / 255, 0x75 / 255, 0x17 / 255), AMBER_INK = rgb(0x63 / 255, 0x38 / 255, 0x06 / 255);
   const WHITE = rgb(1, 1, 1);
 
   const pdf = await PDFDocument.create();
@@ -137,17 +138,58 @@ export async function buildInvoicePdf(L: any, d: InvoiceInput): Promise<Uint8Arr
   const sections = !!d.sectionSubtotals;
   // Once there's any heading, lines above the first heading get a subtotal too
   let secTotal = 0, secItems = 0, inSection = sections && d.lines.some((l) => l.kind === "heading");
+  let secShown = false;
   const sectionSubtotal = () => {
+    secShown = false;
     if (!sections || !inSection || !secItems) { secTotal = 0; secItems = 0; return; }
     if (y - 24 < BOTTOM) { newPage(); tableHeader(); }
     right("Subtotal", rUnit, y - 15, size, bold); right(gbp(secTotal), rAmt, y - 15, size, bold);
     y -= 24;
+    flushOptional();
     page.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 0.8, color: GREEN });
-    secTotal = 0; secItems = 0;
+    secTotal = 0; secItems = 0; secShown = true;
+  };
+  // Optional items wait and print in a box under their section's subtotal
+  let pendingOpt: typeof d.lines = [];
+  const anyOptional = d.lines.some((l) => l.optional && l.kind === "item");
+  const flushOptional = () => {
+    if (!pendingOpt.length) return;
+    const groups: { label: string; rows: typeof d.lines }[] = [];
+    for (const o of pendingOpt) {
+      const label = (o.optional_label || "Optional upgrade").trim();
+      if (groups.length && groups[groups.length - 1].label === label) groups[groups.length - 1].rows.push(o);
+      else groups.push({ label, rows: [o] });
+    }
+    for (const g of groups) {
+      const rows = g.rows.map((o) => ({ o, desc: wrap(o.description ?? "", font, size, descW - 8) }));
+      const h = 18 + rows.reduce((a, r) => a + r.desc.length * lh + 3, 0) + 4;
+      if (y - h - 6 < BOTTOM) { newPage(); tableHeader(); }
+      y -= 4;
+      page.drawRectangle({ x: M + 4, y: y - h, width: CW - 8, height: h, color: AMBER_BG });
+      page.drawRectangle({ x: M + 4, y: y - h, width: 3, height: h, color: AMBER_BAR });
+      text(`${g.label} - not included`, xDesc + 4, y - 12, 8.5, bold, AMBER_INK);
+      let oy = y - 18;
+      for (const r of rows) {
+        let ty = oy - size;
+        for (const [i, l] of r.desc.entries()) {
+          text(l, xDesc + 4, ty, size, font, AMBER_INK);
+          if (i === 0) {
+            right(String(Number(r.o.quantity)), rQty, ty, size, font, AMBER_INK);
+            right(gbp(r.o.unit_price), rUnit, ty, size, font, AMBER_INK);
+            right(gbp(r.o.line_total), rAmt - 4, ty, size, font, AMBER_INK);
+          }
+          ty -= lh;
+        }
+        oy -= r.desc.length * lh + 3;
+      }
+      y -= h + 4;
+    }
+    pendingOpt = [];
   };
   for (const ln of d.lines) {
     const isHead = ln.kind === "heading", isText = ln.kind === "text";
-    if (isHead) { sectionSubtotal(); inSection = true; }
+    if (isHead) { sectionSubtotal(); if (!sections || !secShown) flushOptional(); inSection = true; }
+    if (ln.optional && !isHead && !isText) { pendingOpt.push(ln); continue; }
     const desc = wrap(ln.description ?? "", isHead ? bold : font, size, isText || isHead ? CW - 2 * pad : descW);
     // optional item picture, drawn under the description
     let pic: any = null, picW = 0, picH = 0;
@@ -177,6 +219,7 @@ export async function buildInvoicePdf(L: any, d: InvoiceInput): Promise<Uint8Arr
     if (!sections) page.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 0.6, color: GREEN });
   }
   sectionSubtotal();
+  flushOptional();
   if (sections && !inSection) page.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 0.8, color: GREEN });
 
   // ---- Totals ----
@@ -203,6 +246,13 @@ export async function buildInvoicePdf(L: any, d: InvoiceInput): Promise<Uint8Arr
 
   if (isEst) {
     const leftW = CW - 2 * pad;
+    if (anyOptional && d.invoice.status !== "accepted") {
+      for (const l of wrap("Optional items are not included in the total. To include any, please confirm which you'd like when you accept this estimate.", font, size, leftW)) {
+        if (y - lh < BOTTOM) newPage();
+        text(l, xDesc, y - size, size, font, AMBER_INK); y -= lh;
+      }
+      y -= 6;
+    }
     const est = [`Quote Valid For ${d.estimate?.validDays ?? 30} Days`, ...(d.invoice.notes ? ["", d.invoice.notes] : []), ...(d.estimate?.terms ? [d.estimate.terms] : [])];
     for (const para of est) {
       for (const l of wrap(para, font, size, leftW)) {

@@ -4,6 +4,7 @@ import * as PDFLib from "npm:pdf-lib@1.17.1";
 import { buildInvoicePdf, gbp, ukDate } from "./pdf.ts";
 
 const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY");
+const SITE_URL = Deno.env.get("SITE_URL") ?? "https://portal.fogotech.co.uk";
 const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 
 const esc = (s: unknown) =>
@@ -52,7 +53,7 @@ async function estimate(id: string, action: string, to: unknown, greeting: unkno
     .select("*, customers(name, email), sites(name, address_line1, address_line2, town, postcode)").eq("id", id).maybeSingle();
   if (!q) return new Response("Estimate not found", { status: 404 });
   const [{ data: lines }, { data: settings }, logo] = await Promise.all([
-    admin.from("quote_lines").select("kind, description, quantity, unit_price, line_total, image_path, show_image").eq("quote_id", id).order("sort_order"),
+    admin.from("quote_lines").select("kind, description, quantity, unit_price, line_total, image_path, show_image, optional, optional_label").eq("quote_id", id).order("sort_order"),
     admin.from("company_settings").select("*").maybeSingle(),
     logoBytes(),
   ]);
@@ -89,7 +90,9 @@ async function estimate(id: string, action: string, to: unknown, greeting: unkno
   const html = wrapEmail(`<p>${esc(String(greeting ?? "").trim() || "Hi,")}</p>
     <p>Thank you for your enquiry. Please find attached our estimate <strong>${esc(q.quote_number)}</strong>${q.reference ? ` for ${esc(q.reference)}` : ""},
     totalling <strong>&pound;${gbp(Number(q.total))}</strong>.</p>${extra}
-    <p>This estimate is valid until ${esc(ukDate(q.valid_until))}. To go ahead, simply reply to this email and we&#39;ll be in touch to arrange a convenient date.</p>
+    <p>This estimate is valid until ${esc(ukDate(q.valid_until))}.</p>
+    <p><a href="${SITE_URL}/e/${q.public_token}" style="background:#18803a;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none;display:inline-block">View and accept online</a></p>
+    <p>You can accept${(lines ?? []).some((l) => l.optional) ? ", choose any optional items" : ""} or decline using the button above, or simply reply to this email.</p>
     <p>If you have any questions, please don&#39;t hesitate to get in touch.</p>
     <p>Kind regards,</p>${signature(settings)}`);
   await sendEmail(recipients, officeEmail, `Estimate ${q.quote_number} from FogoTech Ltd${q.reference ? ` \u2013 ${q.reference}` : ""}`, html, `${q.quote_number}.pdf`, bytes);
