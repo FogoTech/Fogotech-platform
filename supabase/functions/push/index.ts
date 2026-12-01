@@ -113,6 +113,57 @@ Deno.serve(async (req) => {
       }));
     }
 
+    if (type === "job_rescheduled") {
+      const { data: j } = await db.from("jobs").select("id, job_number, title, assigned_to, scheduled_start, customers(name), sites(name, postcode)").eq("id", id).maybeSingle();
+      if (!j || !j.assigned_to || j.assigned_to !== b.user || !j.scheduled_start || new Date(j.scheduled_start).getTime() !== new Date(b.start).getTime()) return Response.json({ skipped: true });
+      if (!(await claim(`job_rescheduled:${id}:${j.scheduled_start}`)) || !(await wants(j.assigned_to, "jobs"))) return Response.json({ skipped: true });
+      const { data: who } = await db.from("profiles").select("role").eq("id", j.assigned_to).maybeSingle();
+      // deno-lint-ignore no-explicit-any
+      const x = j as any;
+      return Response.json(await deliver([j.assigned_to], {
+        title: `Job moved: ${j.job_number} ${j.title ?? ""}`.trim(),
+        body: [`Now ${when(j.scheduled_start)}`, x.customers?.name, x.sites?.name ?? x.sites?.postcode].filter(Boolean).join(" · "),
+        url: who?.role === "office" ? `/office/jobs/${id}` : `/engineer/jobs/${id}`, tag: `job-${id}`,
+      }));
+    }
+
+    if (type === "job_booked" || type === "job_completed") {
+      const { data: j } = await db.from("jobs").select("id, job_number, title, status, customer_id, scheduled_start, sites(name)").eq("id", id).maybeSingle();
+      if (!j) return Response.json({ skipped: true });
+      const booked = type === "job_booked";
+      if (booked && (!j.scheduled_start || new Date(j.scheduled_start).getTime() !== new Date(b.start).getTime() || ["completed", "invoiced", "cancelled"].includes(j.status))) return Response.json({ skipped: true });
+      if (!booked && j.status !== "completed") return Response.json({ skipped: true });
+      if (!(await claim(booked ? `job_booked:${id}:${j.scheduled_start}` : `job_completed:${id}`))) return Response.json({ skipped: true });
+      const pref = booked ? "job_booked" : "job_completed";
+      const { data: people } = await db.from("profiles").select("id, notify_prefs").eq("role", "customer").eq("customer_id", j.customer_id).eq("active", true);
+      const to = (people ?? []).filter((p) => (p.notify_prefs ?? {})[pref] !== false).map((p) => p.id as string);
+      // deno-lint-ignore no-explicit-any
+      const site = (j as any).sites?.name;
+      return Response.json(await deliver(to, booked ? {
+        title: b.moved ? `Visit moved – ${j.job_number}` : `Visit booked – ${j.job_number}`,
+        body: [`${b.moved ? "Now" : "We'll be with you"} ${when(j.scheduled_start)}`, j.title, site].filter(Boolean).join(" · "),
+        url: `/customer/jobs/${id}`, tag: `job-${id}`,
+      } : {
+        title: `Job completed – ${j.job_number}`,
+        body: [j.title, site].filter(Boolean).join(" · ") || "Tap to see the details",
+        url: `/customer/jobs/${id}`, tag: `job-${id}`,
+      }));
+    }
+
+    if (type === "invoice_paid") {
+      const { data: inv } = await db.from("invoices").select("id, invoice_number, kind, status, total, customers(name)").eq("id", id).maybeSingle();
+      if (!inv || inv.status !== "paid" || !(await claim(`invoice_paid:${id}`))) return Response.json({ skipped: true });
+      const to = (await officeUsers("payments")).filter((u) => u !== b.actor);
+      // deno-lint-ignore no-explicit-any
+      const name = (inv as any).customers?.name ?? "";
+      const pf = inv.kind === "proforma";
+      return Response.json(await deliver(to, {
+        title: pf ? `Deposit received – ${inv.invoice_number}` : `${inv.invoice_number} paid ✅`,
+        body: [name, money(inv.total)].filter(Boolean).join(" · "),
+        url: `/office/invoices/${id}`, tag: `invoice-${id}`,
+      }));
+    }
+
     if (type === "job_logged") {
       const { data: j } = await db.from("jobs").select("id, job_number, title, created_at, created_by, customers(name), sites(name)").eq("id", id).maybeSingle();
       if (!j || !recent(j.created_at) || !(await claim(`job_logged:${id}`))) return Response.json({ skipped: true });

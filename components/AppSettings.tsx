@@ -266,10 +266,15 @@ const PREFS: Record<string, { key: string; label: string }[]> = {
     { key: "enquiries", label: "New website enquiries" },
     { key: "estimates", label: "Estimates accepted or declined online" },
     { key: "customer_jobs", label: "Jobs logged by customers" },
+    { key: "payments", label: "Invoices paid & deposits received" },
     { key: "assigned", label: "Enquiries assigned to me" },
-    { key: "jobs", label: "Jobs assigned to me" },
+    { key: "jobs", label: "Jobs assigned to me or moved" },
   ],
-  engineer: [{ key: "jobs", label: "New jobs assigned to me" }],
+  engineer: [{ key: "jobs", label: "New jobs, and jobs moved to a new time" }],
+  customer: [
+    { key: "job_booked", label: "Visit booked or moved" },
+    { key: "job_completed", label: "Job completed" },
+  ],
 };
 
 const b64uBytes = (s: string) => {
