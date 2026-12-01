@@ -38,11 +38,29 @@ const logoBytes = async () => {
   return r && r.ok ? new Uint8Array(await r.arrayBuffer()) : null;
 };
 
-async function sendEmail(to: string[], cc: string, subject: string, html: string, filename: string, bytes: Uint8Array) {
+/** Extra files the office attached to this document (ticked "Send"). */
+async function extraFiles(col: "invoice_id" | "quote_id", id: string) {
+  const { data } = await admin.from("document_attachments").select("bucket, path, filename").eq(col, id).eq("send_with", true).order("created_at");
+  const out: { filename: string; content: string }[] = [];
+  let total = 0;
+  for (const a of data ?? []) {
+    const { data: f } = await admin.storage.from(a.bucket).download(a.path);
+    if (!f) continue;
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    total += bytes.length;
+    if (total > 30_000_000) throw new Error("The attachments are too big to email (over 30 MB) – untick some and try again");
+    out.push({ filename: a.filename, content: b64(bytes) });
+  }
+  return out;
+}
+const alsoAttached = (extra: { filename: string }[]) =>
+  extra.length ? `<p>We&#39;ve also attached: ${extra.map((e) => esc(e.filename)).join(", ")}.</p>` : "";
+
+async function sendEmail(to: string[], cc: string, subject: string, html: string, filename: string, bytes: Uint8Array, extra: { filename: string; content: string }[] = []) {
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: { Authorization: `Bearer ${RESEND_API_KEY}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ from: `FogoTech <${cc}>`, to, bcc: [cc], reply_to: cc, subject, html, attachments: [{ filename, content: b64(bytes) }] }),
+    body: JSON.stringify({ from: `FogoTech <${cc}>`, to, bcc: [cc], reply_to: cc, subject, html, attachments: [{ filename, content: b64(bytes) }, ...extra] }),
   });
   if (!res.ok) throw new Error(`Email failed (${res.status}): ${await res.text()}`);
 }
@@ -87,15 +105,16 @@ async function estimate(id: string, action: string, to: unknown, greeting: unkno
   if (!RESEND_API_KEY) return new Response("Email isn't set up", { status: 500 });
   const officeEmail = settings?.email ?? "office@fogotech.co.uk";
   const extra = String(message ?? "").trim() ? `<p style="white-space:pre-wrap">${esc(String(message).trim())}</p>` : "";
+  const files = await extraFiles("quote_id", id);
   const html = wrapEmail(`<p>${esc(String(greeting ?? "").trim() || "Hi,")}</p>
     <p>Thank you for your enquiry. Please find attached our estimate <strong>${esc(q.quote_number)}</strong>${q.reference ? ` for ${esc(q.reference)}` : ""},
-    totalling <strong>&pound;${gbp(Number(q.total))}</strong>.</p>${extra}
+    totalling <strong>&pound;${gbp(Number(q.total))}</strong>.</p>${alsoAttached(files)}${extra}
     <p>This estimate is valid until ${esc(ukDate(q.valid_until))}.</p>
     <p><a href="${SITE_URL}/e/${q.public_token}" style="background:#18803a;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none;display:inline-block">View and accept online</a></p>
     <p>You can accept${(lines ?? []).some((l) => l.optional) ? ", choose any optional items" : ""} or decline using the button above, or simply reply to this email.</p>
     <p>If you have any questions, please don&#39;t hesitate to get in touch.</p>
     <p>Kind regards,</p>${signature(settings)}`);
-  await sendEmail(recipients, officeEmail, `Estimate ${q.quote_number} from FogoTech Ltd${q.reference ? ` \u2013 ${q.reference}` : ""}`, html, `${q.quote_number}.pdf`, bytes);
+  await sendEmail(recipients, officeEmail, `Estimate ${q.quote_number} from FogoTech Ltd${q.reference ? ` \u2013 ${q.reference}` : ""}`, html, `${q.quote_number}.pdf`, bytes, files);
   await admin.from("quotes").update({
     sent_at: q.sent_at ?? new Date().toISOString(), sent_to: recipients.join(", "), status: q.status === "draft" ? "sent" : q.status,
   }).eq("id", id);
@@ -158,6 +177,7 @@ Deno.serve(async (req) => {
     const dueText = inv.terms === "receipt" || !inv.terms ? "due on receipt" : `due by ${ukDate(inv.due_date)}`;
     const hi = `<p>${esc(String(greeting ?? "").trim() || "Hi,")}</p>`;
     const extra = String(message ?? "").trim() ? `<p style="white-space:pre-wrap">${esc(String(message).trim())}</p>` : "";
+    const files = await extraFiles("invoice_id", invoice_id);
     let subject: string, html: string;
     if (action === "reminder") {
       if (amountDue <= 0) return new Response(`Nothing is outstanding on this ${docWord}`, { status: 400 });
@@ -165,7 +185,7 @@ Deno.serve(async (req) => {
       html = wrapEmail(`${hi}
         <p>This is a friendly reminder that ${docWord} <strong>${esc(inv.invoice_number)}</strong>${inv.reference ? ` (${esc(inv.reference)})` : ""}
         for <strong>&pound;${gbp(amountDue)}</strong>${inv.terms === "receipt" ? " is still outstanding" : ` was due on ${esc(ukDate(inv.due_date))} and is still outstanding`}.</p>
-        <p>A copy of the ${docWord} is attached, with our bank details at the bottom.</p>${extra}
+        <p>A copy of the ${docWord} is attached, with our bank details at the bottom.</p>${alsoAttached(files)}${extra}
         <p>If you have already made payment, please disregard this reminder, and thank you.</p>
         <p>Kind regards,</p>${signature(settings)}`);
     } else {
@@ -174,7 +194,7 @@ Deno.serve(async (req) => {
         <p>Please find attached ${isPf ? "pro-forma invoice" : "invoice"} <strong>${esc(inv.invoice_number)}</strong>${inv.reference ? ` for ${esc(inv.reference)}` : ""},
         for <strong>&pound;${gbp(amountDue)}</strong>, ${dueText}.</p>
         ${isPf ? "<p>This is a request for payment in advance. Once the work is complete we'll send the final invoice, with this payment deducted.</p>" : ""}
-        <p>Our bank details are at the bottom of the ${docWord}.</p>${extra}
+        <p>Our bank details are at the bottom of the ${docWord}.</p>${alsoAttached(files)}${extra}
         <p>If you have any questions, please don&#39;t hesitate to get in touch.</p>
         <p>Kind regards,</p>${signature(settings)}`);
     }
@@ -184,7 +204,7 @@ Deno.serve(async (req) => {
       headers: { Authorization: `Bearer ${RESEND_API_KEY}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         from: `FogoTech <${officeEmail}>`, to: recipients, bcc: [officeEmail], reply_to: officeEmail, subject, html,
-        attachments: [{ filename: `${inv.invoice_number}.pdf`, content: b64(bytes) }],
+        attachments: [{ filename: `${inv.invoice_number}.pdf`, content: b64(bytes) }, ...files],
       }),
     });
     if (!res.ok) throw new Error(`Email failed (${res.status}): ${await res.text()}`);

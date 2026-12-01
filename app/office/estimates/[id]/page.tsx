@@ -10,6 +10,8 @@ import { ESTIMATE_STYLE, estimateStatus, todayLondon } from "@/lib/estimates";
 import { formatDate, formatDateTime } from "@/lib/labels";
 import { money } from "@/lib/money";
 import { loadCatalog } from "@/lib/catalog";
+import { Attachments } from "@/components/Attachments";
+import { jobFiles, loadAttachments } from "@/lib/attachments";
 
 export default async function EstimatePage({ params, searchParams }: {
   params: Promise<{ id: string }>; searchParams: Promise<{ error?: string; saved?: string; sent?: string; locked?: string; accepted?: string }>;
@@ -41,6 +43,7 @@ export default async function EstimatePage({ params, searchParams }: {
   const view = estimateStatus(q);
   const st = ESTIMATE_STYLE[view];
 
+  const [attachments, jobAtts] = await Promise.all([loadAttachments(supabase, { quoteId: id }), jobFiles(supabase, (jobs ?? [])[0]?.id)]);
   return (
     <>
       <Link href="/office/estimates" className="mb-2 inline-block text-sm text-brand-green hover:underline">← Estimates</Link>
@@ -162,6 +165,7 @@ export default async function EstimatePage({ params, searchParams }: {
           <SubmitButton name="intent" value="preview" className="btn-outline" pendingText="Building PDF…">Save &amp; preview PDF</SubmitButton>
         </div>
 
+        <Attachments quoteId={id} items={attachments} jobFiles={jobAtts} docWord="estimate" />
         <div className="card space-y-3 border-brand-green">
           <div className="font-semibold">{q.sent_at ? "Send the estimate again" : "Email the estimate"}</div>
           <div><label className="label">To (separate several with commas)</label>

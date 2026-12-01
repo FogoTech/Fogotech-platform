@@ -11,6 +11,8 @@ import { STATUS_STYLE, TERMS, invoiceStatus, todayLondon } from "@/lib/invoices"
 import { formatDate, formatDateTime } from "@/lib/labels";
 import { money } from "@/lib/money";
 import { loadCatalog } from "@/lib/catalog";
+import { Attachments } from "@/components/Attachments";
+import { jobFiles, loadAttachments } from "@/lib/attachments";
 
 export default async function InvoicePage({ params, searchParams }: {
   params: Promise<{ id: string }>;
@@ -42,6 +44,7 @@ export default async function InvoicePage({ params, searchParams }: {
   const due = Number(inv.total) - Number(inv.amount_paid);
   const isSent = !!inv.sent_at;
   const isPf = inv.kind === "proforma";
+  const [attachments, jobAtts] = await Promise.all([loadAttachments(supabase, { invoiceId: id }), jobFiles(supabase, inv.job_id)]);
   const docName = isPf ? "pro-forma" : "invoice";
   // Pro-forma: where each payment was deducted. Invoice: deposits waiting on pro-formas.
   const { data: deductedOn } = isPf && (payments ?? []).length
@@ -131,6 +134,8 @@ export default async function InvoicePage({ params, searchParams }: {
           <SubmitButton name="intent" value="save">Save</SubmitButton>
           <SubmitButton name="intent" value="preview" className="btn-outline" pendingText="Building PDF…">Save &amp; preview PDF</SubmitButton>
         </div>
+
+        {view !== "void" && <Attachments invoiceId={id} items={attachments} jobFiles={jobAtts} docWord={docName} />}
 
         {view !== "void" && (
           <div className="card space-y-3 border-brand-green">
