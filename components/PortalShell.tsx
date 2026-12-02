@@ -4,6 +4,7 @@ import { Logo } from "@/components/Logo";
 import { NavLinks, type NavItem } from "@/components/NavLinks";
 import { MobileNav, type Tab } from "@/components/MobileNav";
 import { AppRuntime } from "@/components/AppRuntime";
+import { AutoClock } from "@/components/AutoClock";
 import { LOCK_COOKIE } from "@/lib/applock";
 import type { Profile } from "@/lib/auth";
 
@@ -80,6 +81,7 @@ export async function PortalShell({ profile, children }: { profile: Profile; chi
   return (
     <div className="min-h-screen md:flex">
       <AppRuntime lockOn={locked} />
+      {(profile.role === "engineer" || (profile.role === "office" && profile.is_engineer)) && <AutoClock base={profile.role === "engineer" ? "/engineer" : "/office"} />}
       {/* Phone: slim top bar */}
       <header className="sticky top-0 z-30 border-b border-brand-line bg-white/95 backdrop-blur md:hidden" style={{ paddingTop: "env(safe-area-inset-top)" }}>
         <div className="flex items-center justify-between px-4 py-2.5">

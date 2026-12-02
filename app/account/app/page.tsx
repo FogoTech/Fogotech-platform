@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { PortalShell } from "@/components/PortalShell";
 import { AppLockSettings, InstallGuide, NotificationSettings } from "@/components/AppSettings";
+import { AutoClockSetting } from "@/components/AutoClock";
 import { requireProfile } from "@/lib/auth";
 import { appMetadata, appViewport } from "@/lib/app-meta";
 
@@ -15,6 +16,7 @@ export default async function AppPage() {
       <div className="mt-5 max-w-xl space-y-5">
         <InstallGuide />
         <NotificationSettings role={profile.role} />
+        {(profile.role === "engineer" || profile.is_engineer) && <AutoClockSetting />}
         <AppLockSettings user={{ id: profile.id, email: profile.email ?? "", name: profile.full_name ?? "" }} />
       </div>
     </PortalShell>

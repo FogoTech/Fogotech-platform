@@ -1,3 +1,4 @@
+import { NavigateButtons } from "@/components/NavigateButtons";
 import { notFound, redirect } from "next/navigation";
 import { requireProfile } from "@/lib/auth";
 import { CredentialList, CREDENTIAL_SELECT, type CredentialRow } from "@/components/CredentialList";
@@ -84,6 +85,7 @@ export default async function EngineerJob({ params, searchParams }: {
   return (
     <>
       <PageHeader title={`${job.job_number} · ${job.title}`} action={<StatusBadge status={job.status} />} />
+      <NavigateButtons site={job.sites as unknown as Parameters<typeof NavigateButtons>[0]["site"]} />
       {sp.saved && <Notice tone="success">Status updated.</Notice>}
       {sp.expense && <Notice tone="success">Expense recorded.</Notice>}
       {sp.error && <Notice tone="error">{sp.error}</Notice>}
