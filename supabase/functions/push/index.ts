@@ -113,17 +113,28 @@ Deno.serve(async (req) => {
       }));
     }
 
-    if (type === "job_rescheduled") {
-      const { data: j } = await db.from("jobs").select("id, job_number, title, assigned_to, scheduled_start, customers(name), sites(name, postcode)").eq("id", id).maybeSingle();
-      if (!j || !j.assigned_to || j.assigned_to !== b.user || !j.scheduled_start || new Date(j.scheduled_start).getTime() !== new Date(b.start).getTime()) return Response.json({ skipped: true });
-      if (!(await claim(`job_rescheduled:${id}:${j.scheduled_start}`)) || !(await wants(j.assigned_to, "jobs"))) return Response.json({ skipped: true });
-      const { data: who } = await db.from("profiles").select("role").eq("id", j.assigned_to).maybeSingle();
+    if (type === "job_rescheduled" || type === "visit_booked") {
+      const { data: j } = await db.from("jobs").select("id, job_number, title, assigned_to, scheduled_start, status, customers(name), sites(name, postcode)").eq("id", id).maybeSingle();
+      if (!j || ["completed", "invoiced", "cancelled"].includes(j.status)) return Response.json({ skipped: true });
+      // A particular visit (return visits), or the job's own booking (older events)
+      let who = j.assigned_to as string | null, start = j.scheduled_start as string | null, ret = false;
+      if (b.visit) {
+        const { data: v } = await db.from("job_visits").select("id, engineer_id, scheduled_start, created_at").eq("id", String(b.visit)).eq("job_id", id).maybeSingle();
+        if (!v) return Response.json({ skipped: true });
+        who = v.engineer_id; start = v.scheduled_start;
+        const { count } = await db.from("job_visits").select("id", { count: "exact", head: true }).eq("job_id", id).lt("created_at", v.created_at);
+        ret = (count ?? 0) > 0;
+      }
+      if (!who || who !== b.user || !start || new Date(start).getTime() !== new Date(b.start).getTime()) return Response.json({ skipped: true });
+      if (!(await claim(`${type}:${id}:${who}:${start}`)) || !(await wants(who, "jobs"))) return Response.json({ skipped: true });
+      const { data: prof } = await db.from("profiles").select("role").eq("id", who).maybeSingle();
       // deno-lint-ignore no-explicit-any
       const x = j as any;
-      return Response.json(await deliver([j.assigned_to], {
-        title: `Job moved: ${j.job_number} ${j.title ?? ""}`.trim(),
-        body: [`Now ${when(j.scheduled_start)}`, x.customers?.name, x.sites?.name ?? x.sites?.postcode].filter(Boolean).join(" · "),
-        url: who?.role === "office" ? `/office/jobs/${id}` : `/engineer/jobs/${id}`, tag: `job-${id}`,
+      const label = type === "visit_booked" ? (ret ? "Return visit booked" : "Visit booked") : "Visit moved";
+      return Response.json(await deliver([who], {
+        title: `${label}: ${j.job_number} ${j.title ?? ""}`.trim(),
+        body: [type === "visit_booked" ? when(start) : `Now ${when(start)}`, x.customers?.name, x.sites?.name ?? x.sites?.postcode].filter(Boolean).join(" · "),
+        url: prof?.role === "office" ? `/office/jobs/${id}` : `/engineer/jobs/${id}`, tag: `job-${id}`,
       }));
     }
 
@@ -131,9 +142,14 @@ Deno.serve(async (req) => {
       const { data: j } = await db.from("jobs").select("id, job_number, title, status, customer_id, scheduled_start, sites(name)").eq("id", id).maybeSingle();
       if (!j) return Response.json({ skipped: true });
       const booked = type === "job_booked";
-      if (booked && (!j.scheduled_start || new Date(j.scheduled_start).getTime() !== new Date(b.start).getTime() || ["completed", "invoiced", "cancelled"].includes(j.status))) return Response.json({ skipped: true });
+      let start = j.scheduled_start as string | null;
+      if (booked && b.visit) {
+        const { data: v } = await db.from("job_visits").select("scheduled_start").eq("id", String(b.visit)).eq("job_id", id).maybeSingle();
+        start = v?.scheduled_start ?? null;
+      }
+      if (booked && (!start || new Date(start).getTime() !== new Date(b.start).getTime() || ["completed", "invoiced", "cancelled"].includes(j.status))) return Response.json({ skipped: true });
       if (!booked && j.status !== "completed") return Response.json({ skipped: true });
-      if (!(await claim(booked ? `job_booked:${id}:${j.scheduled_start}` : `job_completed:${id}`))) return Response.json({ skipped: true });
+      if (!(await claim(booked ? `job_booked:${id}:${start}` : `job_completed:${id}`))) return Response.json({ skipped: true });
       const pref = booked ? "job_booked" : "job_completed";
       const { data: people } = await db.from("profiles").select("id, notify_prefs").eq("role", "customer").eq("customer_id", j.customer_id).eq("active", true);
       const to = (people ?? []).filter((p) => (p.notify_prefs ?? {})[pref] !== false).map((p) => p.id as string);
@@ -141,7 +157,7 @@ Deno.serve(async (req) => {
       const site = (j as any).sites?.name;
       return Response.json(await deliver(to, booked ? {
         title: b.moved ? `Visit moved – ${j.job_number}` : `Visit booked – ${j.job_number}`,
-        body: [`${b.moved ? "Now" : "We'll be with you"} ${when(j.scheduled_start)}`, j.title, site].filter(Boolean).join(" · "),
+        body: [`${b.moved ? "Now" : "We'll be with you"} ${when(start)}`, j.title, site].filter(Boolean).join(" · "),
         url: `/customer/jobs/${id}`, tag: `job-${id}`,
       } : {
         title: `Job completed – ${j.job_number}`,

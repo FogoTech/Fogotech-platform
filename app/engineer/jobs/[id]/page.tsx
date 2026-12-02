@@ -8,6 +8,8 @@ import { JobReports } from "@/components/ReportEditor";
 import { Notice, PageHeader, StatusBadge } from "@/components/ui";
 import { SystemList } from "@/components/SystemList";
 import { loadSystems } from "@/lib/site-systems";
+import { JobVisits } from "@/components/JobVisits";
+import { loadVisits } from "@/lib/visits";
 import { ENGINEER_STATUSES, formatDateTime, jobTypeLabel, statusLabel } from "@/lib/labels";
 
 async function setStatus(formData: FormData) {
@@ -70,6 +72,7 @@ export default async function EngineerJob({ params, searchParams }: {
   const site = job.sites;
   const open = !["completed", "invoiced", "cancelled"].includes(job.status);
   const systems = await loadSystems(supabase, job.site_id);
+  const visits = await loadVisits(supabase, id);
   const { data: hasAccess } = await supabase.rpc("engineer_login_access", { p_customer: job.customer_id, p_site: job.site_id });
   let credQuery = supabase.from("site_credentials").select(CREDENTIAL_SELECT).eq("customer_id", job.customer_id).order("label");
   credQuery = job.site_id ? credQuery.or(`site_id.is.null,site_id.eq.${job.site_id}`) : credQuery;
@@ -93,7 +96,7 @@ export default async function EngineerJob({ params, searchParams }: {
             {mapQuery && <a className="text-brand-green underline" href={`https://maps.google.com/?q=${mapQuery}`} target="_blank">Open in Maps</a>}
             {site.access_notes && <div className="text-xs text-stone-500">Access: {site.access_notes}</div>}
           </>}
-          <div className="pt-2 text-stone-600">{jobTypeLabel(job.job_type)} · Visit {formatDateTime(job.scheduled_start)}</div>
+          <div className="pt-2 text-stone-600">{jobTypeLabel(job.job_type)} · {job.scheduled_start && new Date(job.scheduled_start).getTime() > Date.now() - 12 * 3600_000 ? "Next visit" : "Visit"} {formatDateTime(job.scheduled_start)}</div>
         </div>
         <div className="card text-sm"><div className="mb-1 font-semibold">Details</div><p className="whitespace-pre-wrap text-stone-700">{job.description || "—"}</p></div>
       </div>
@@ -107,6 +110,8 @@ export default async function EngineerJob({ params, searchParams }: {
         </div>
         <SubmitButton className="btn-primary">Update</SubmitButton>
       </form>
+
+      <JobVisits jobId={job.id} visits={visits} mode="engineer" me={profile.id} canClock open={open} sp={sp} />
 
       {systems.length > 0 && (
         <>

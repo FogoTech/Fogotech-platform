@@ -1,3 +1,4 @@
+import { myVisitJobIds } from "@/lib/visits";
 import Link from "next/link";
 import { requireProfile } from "@/lib/auth";
 import { JobTable, PageHeader, StatCard, JOB_SELECT, type JobRow } from "@/components/ui";
@@ -23,6 +24,7 @@ export default async function OfficeDashboard({ searchParams }: { searchParams: 
   const dueToday = (dueEnquiries ?? []).length - overdue;
   const { data } = await supabase.from("jobs").select(JOB_SELECT).order("created_at", { ascending: false }).limit(500);
   const jobs = (data ?? []) as unknown as JobRow[];
+  const myVisits = profile.is_engineer ? await myVisitJobIds(supabase, profile.id) : [];
   const count = (statuses: string[]) => jobs.filter((j) => statuses.includes(j.status)).length;
   const current = TABS.find((t) => t.key === tab) ?? TABS[0];
   const list = jobs
@@ -48,7 +50,7 @@ export default async function OfficeDashboard({ searchParams }: { searchParams: 
         </Link>
       )}
       {profile.is_engineer && (() => {
-        const mine = jobs.filter((j) => (j as unknown as { assigned_to?: string }).assigned_to === profile.id && !["completed", "invoiced", "cancelled"].includes(j.status))
+        const mine = jobs.filter((j) => ((j as unknown as { assigned_to?: string }).assigned_to === profile.id || myVisits.includes(j.id)) && !["completed", "invoiced", "cancelled"].includes(j.status))
           .sort((a, b) => (a.scheduled_start ?? "9").localeCompare(b.scheduled_start ?? "9"));
         return (
           <div className="card mb-4">

@@ -52,13 +52,13 @@ export async function loadSchedule(supabase: DB, o: { from: string; to: string; 
   const base = o.role === "office" ? "/office" : "/engineer";
   const person = (id: string | null) => o.people.find((p) => p.id === id);
 
-  let jq = supabase.from("jobs")
-    .select("id, job_number, title, status, assigned_to, scheduled_start, scheduled_end, customers(name), sites(name, postcode)")
-    .not("scheduled_start", "is", null).neq("status", "cancelled")
+  let jq = supabase.from("job_visits")
+    .select("id, engineer_id, scheduled_start, scheduled_end, left_at, jobs!inner(id, job_number, title, status, customers(name), sites(name, postcode))")
+    .not("scheduled_start", "is", null).neq("jobs.status", "cancelled")
     .lt("scheduled_start", toIso).or(`scheduled_end.gte.${fromIso},and(scheduled_end.is.null,scheduled_start.gte.${fromIso})`);
-  if (o.role === "engineer") jq = jq.eq("assigned_to", o.userId);
-  else if (o.who === "none") jq = jq.is("assigned_to", null);
-  else if (o.who) jq = jq.eq("assigned_to", o.who);
+  if (o.role === "engineer") jq = jq.eq("engineer_id", o.userId);
+  else if (o.who === "none") jq = jq.is("engineer_id", null);
+  else if (o.who) jq = jq.eq("engineer_id", o.who);
 
   let eq = supabase.from("calendar_events").select("id, title, notes, starts_at, ends_at, all_day, assigned_to, everyone, customers(name), sites(name, postcode)")
     .lt("starts_at", toIso).or(`ends_at.gte.${fromIso},and(ends_at.is.null,starts_at.gte.${fromIso})`);
@@ -75,16 +75,16 @@ export async function loadSchedule(supabase: DB, o: { from: string; to: string; 
   };
 
   const items: Item[] = [];
-  for (const j of jobs ?? []) {
+  for (const v of jobs ?? []) {
     // deno-lint-ignore no-explicit-any
-    const x = j as any;
-    const p = person(j.assigned_to);
+    const j = v.jobs as any;
+    const p = person(v.engineer_id);
     items.push({
-      id: j.id, kind: "job", title: `${j.job_number} ${j.title ?? ""}`.trim(),
-      sub: [x.customers?.name, x.sites?.name ?? x.sites?.postcode].filter(Boolean).join(" · "),
-      start: j.scheduled_start!, end: j.scheduled_end, allDay: false,
-      who: j.assigned_to, whoName: p?.name ?? (j.assigned_to ? "" : "Not assigned"), colour: p?.colour ?? UNASSIGNED,
-      href: `${base}/jobs/${j.id}`, done: ["completed", "invoiced"].includes(j.status), dates: span(j.scheduled_start!, j.scheduled_end),
+      id: v.id, kind: "job", title: `${j.job_number} ${j.title ?? ""}`.trim(),
+      sub: [j.customers?.name, j.sites?.name ?? j.sites?.postcode].filter(Boolean).join(" · "),
+      start: v.scheduled_start!, end: v.scheduled_end, allDay: false,
+      who: v.engineer_id, whoName: p?.name ?? (v.engineer_id ? "" : "Not assigned"), colour: p?.colour ?? UNASSIGNED,
+      href: `${base}/jobs/${j.id}`, done: !!v.left_at || ["completed", "invoiced"].includes(j.status), dates: span(v.scheduled_start!, v.scheduled_end),
     });
   }
   for (const e of events ?? []) {

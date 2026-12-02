@@ -10,7 +10,8 @@ import { STATUS_STYLE, invoiceStatus } from "@/lib/invoices";
 import { money } from "@/lib/money";
 import { Notice, PageHeader, StatusBadge } from "@/components/ui";
 import { JOB_STATUSES, JOB_TYPES, formatDateTime } from "@/lib/labels";
-import { isoToLondonLocal, londonLocalToIso } from "@/lib/time";
+import { JobVisits } from "@/components/JobVisits";
+import { loadVisits } from "@/lib/visits";
 import { SubmitButton } from "@/components/SubmitButton";
 
 async function updateJob(formData: FormData) {
@@ -19,30 +20,9 @@ async function updateJob(formData: FormData) {
   const id = String(formData.get("id"));
   const get = (k: string) => String(formData.get(k) ?? "").trim() || null;
   const assigned_to = get("assigned_to");
-  const scheduled_start = londonLocalToIso(get("scheduled_start"));
-  let scheduled_end = londonLocalToIso(get("scheduled_end"));
-  if (scheduled_start && !scheduled_end) scheduled_end = new Date(new Date(scheduled_start).getTime() + 2 * 3600_000).toISOString();
   let status = get("status")!;
-  if (scheduled_start && assigned_to && ["new", "awaiting_schedule"].includes(status)) status = "scheduled";
-
-  // Overlap check for the same engineer
-  if (assigned_to && scheduled_start && scheduled_end && !formData.get("confirm_overlap")) {
-    const { data: clashes } = await supabase
-      .from("jobs")
-      .select("job_number, title")
-      .eq("assigned_to", assigned_to)
-      .neq("id", id)
-      .not("status", "in", "(cancelled,completed,invoiced)")
-      .lt("scheduled_start", scheduled_end)
-      .gt("scheduled_end", scheduled_start);
-    if (clashes && clashes.length) {
-      const q = new URLSearchParams({
-        overlap: clashes.map((c) => `${c.job_number} ${c.title}`).join("; "),
-        s: get("scheduled_start") ?? "", e: get("scheduled_end") ?? "", a: assigned_to, st: status,
-      });
-      redirect(`/office/jobs/${id}?${q}`);
-    }
-  }
+  const { data: before } = await supabase.from("jobs").select("assigned_to, scheduled_start").eq("id", id).single();
+  if (before?.scheduled_start && assigned_to && ["new", "awaiting_schedule"].includes(status)) status = "scheduled";
 
   const { error } = await supabase.from("jobs").update({
     title: get("title"),
@@ -51,12 +31,18 @@ async function updateJob(formData: FormData) {
     job_type: get("job_type"),
     status,
     assigned_to,
-    scheduled_start,
-    scheduled_end: scheduled_start ? scheduled_end : null,
     completed_at: status === "completed" ? new Date().toISOString() : null,
     engineer_can_view_logins: formData.get("engineer_can_view_logins") === "on",
   }).eq("id", id);
   if (error) redirect(`/office/jobs/${id}?error=${encodeURIComponent(error.message)}`);
+
+  // New engineer on the job: their upcoming visits that haven't started move over too
+  if (before && assigned_to !== before.assigned_to) {
+    let q = supabase.from("job_visits").update({ engineer_id: assigned_to }).eq("job_id", id).is("arrived_at", null)
+      .gte("scheduled_start", new Date(Date.now() - 12 * 3600_000).toISOString());
+    q = before.assigned_to ? q.or(`engineer_id.is.null,engineer_id.eq.${before.assigned_to}`) : q.is("engineer_id", null);
+    await q;
+  }
   redirect(`/office/jobs/${id}?saved=1`);
 }
 
@@ -117,10 +103,10 @@ export default async function OfficeJob({ params, searchParams }: {
     : { data: null };
   const { data: jobInvoices } = await supabase.from("invoices").select("id, invoice_number, status, due_date, total, amount_paid").eq("job_id", id).order("created_at");
 
-  const startDefault = sp.s ?? isoToLondonLocal(job.scheduled_start);
-  const endDefault = sp.e ?? isoToLondonLocal(job.scheduled_end);
-  const assignedDefault = sp.a ?? job.assigned_to ?? "";
-  const statusDefault = sp.st ?? job.status;
+  const visits = await loadVisits(supabase, id);
+  const assignedDefault = job.assigned_to ?? "";
+  const statusDefault = job.status;
+  const canClock = !!profile.is_engineer || job.assigned_to === profile.id || visits.some((v) => v.engineer_id === profile.id);
   const site = job.sites;
 
   return (
@@ -146,19 +132,13 @@ export default async function OfficeJob({ params, searchParams }: {
         </div>
         <div className="card text-sm text-stone-600">
           <div>Logged {formatDateTime(job.created_at)}</div>
-          <div>Visit: {formatDateTime(job.scheduled_start)}</div>
+          <div>{!job.scheduled_start ? "No visit booked" : `${new Date(job.scheduled_start).getTime() > Date.now() - 12 * 3600_000 ? "Next visit" : "Last visit"}: ${formatDateTime(job.scheduled_start)}`} · <a href="#visits" className="text-brand-green underline">{visits.length} visit{visits.length === 1 ? "" : "s"}</a></div>
           {job.completed_at && <div>Completed {formatDateTime(job.completed_at)}</div>}
         </div>
       </div>
 
       <form action={updateJob} id="schedule" className="card scroll-mt-20 space-y-4">
         <input type="hidden" name="id" value={job.id} />
-        {sp.overlap && (
-          <div className="rounded-lg border border-orange-300 bg-orange-50 p-4 text-sm text-orange-900">
-            <strong>Overlapping {sp.overlap}.</strong> Do you want to proceed?
-            <label className="mt-2 flex items-center gap-2"><input type="checkbox" name="confirm_overlap" required /> Yes, book it anyway</label>
-          </div>
-        )}
         <div className="grid gap-4 md:grid-cols-2">
           <div className="md:col-span-2"><label className="label">Summary</label><input className="input" name="title" defaultValue={job.title} required /></div>
           <div className="md:col-span-2">
@@ -188,11 +168,12 @@ export default async function OfficeJob({ params, searchParams }: {
             <input type="checkbox" name="engineer_can_view_logins" defaultChecked={job.engineer_can_view_logins} />
             🔐 Engineer can view this site&apos;s logins while the job is open
           </label>
-          <div><label className="label">Visit start</label><input className="input" type="datetime-local" name="scheduled_start" defaultValue={startDefault} /></div>
-          <div><label className="label">Visit end (default +2h)</label><input className="input" type="datetime-local" name="scheduled_end" defaultValue={endDefault} /></div>
         </div>
         <SubmitButton className="btn-primary">Save job</SubmitButton>
       </form>
+
+      <JobVisits jobId={job.id} visits={visits} mode="office" me={profile.id} canClock={canClock}
+        open={!["completed", "invoiced", "cancelled"].includes(job.status)} engineers={engineers ?? []} defaultEngineer={job.assigned_to} sp={sp} />
 
       <h2 className="mb-3 mt-8 text-lg font-semibold">Photos</h2>
       <JobPhotos jobId={job.id} />

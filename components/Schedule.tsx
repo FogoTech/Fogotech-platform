@@ -156,7 +156,7 @@ export async function Schedule({ supabase, role, userId, sp }: { supabase: DB; r
           <ul className="divide-y divide-brand-line text-sm">
             {(waiting ?? []).map((j) => (
               <li key={j.id}>
-                <Link href={`/office/jobs/${j.id}#schedule`} className="flex justify-between gap-2 py-2 hover:text-brand-green">
+                <Link href={`/office/jobs/${j.id}#visits`} className="flex justify-between gap-2 py-2 hover:text-brand-green">
                   <span><span className="text-brand-mute">{j.job_number}</span> {j.title}</span>
                   <span className="truncate text-brand-mute">{(j.customers as unknown as { name: string } | null)?.name}</span>
                 </Link>

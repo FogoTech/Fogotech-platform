@@ -30,10 +30,11 @@ async function createJob(formData: FormData) {
     description: get("description"),
     customer_reference: get("customer_reference"),
     status: start && assigned_to ? "scheduled" : "awaiting_schedule",
-    scheduled_start: start, scheduled_end: start ? end : null, assigned_to,
+    assigned_to,
     created_by: profile.id,
   }).select("id").single();
   if (error) redirect(`/office/jobs/new?error=${encodeURIComponent(error.message)}`);
+  if (start) await supabase.from("job_visits").insert({ job_id: data!.id, engineer_id: assigned_to, scheduled_start: start, scheduled_end: end, created_by: profile.id });
   redirect(`/office/jobs/${data!.id}`);
 }
 
