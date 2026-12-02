@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { createClient } from "@/lib/supabase/server";
 import { hebrewDate, isShabbat, jewishDay } from "@/lib/jewish";
+import { DayTimeline } from "@/components/DayTimeline";
 import {
   addDays, addMonths, dayLabel, days, firstOfMonth, loadSchedule, schedulePeople, startOfWeek, timeRange, todayISO, UNASSIGNED, type Item,
 } from "@/lib/schedule";
@@ -9,14 +10,14 @@ type DB = Awaited<ReturnType<typeof createClient>>;
 type SP = { view?: string; date?: string; who?: string };
 
 export async function Schedule({ supabase, role, userId, sp }: { supabase: DB; role: "office" | "engineer"; userId: string; sp: SP }) {
-  const view = sp.view === "month" ? "month" : "week";
+  const view = sp.view === "month" ? "month" : sp.view === "day" ? "day" : "week";
   const today = todayISO();
   const date = /^\d{4}-\d{2}-\d{2}$/.test(sp.date ?? "") ? sp.date! : today;
   const who = role === "office" ? sp.who || null : null;
   const base = role === "office" ? "/office/schedule" : "/engineer/schedule";
 
-  const from = view === "week" ? startOfWeek(date) : startOfWeek(firstOfMonth(date));
-  const count = view === "week" ? 7 : 42;
+  const from = view === "day" ? date : view === "week" ? startOfWeek(date) : startOfWeek(firstOfMonth(date));
+  const count = view === "day" ? 1 : view === "week" ? 7 : 42;
   const list = days(from, count);
   const people = await schedulePeople(supabase);
   const items = await loadSchedule(supabase, { from, to: list[list.length - 1], role, userId, who, people });
@@ -35,9 +36,9 @@ export async function Schedule({ supabase, role, userId, sp }: { supabase: DB; r
     const s = p.toString();
     return `${base}${s ? `?${s}` : ""}`;
   };
-  const prev = view === "week" ? addDays(date, -7) : addMonths(date, -1);
-  const next = view === "week" ? addDays(date, 7) : addMonths(date, 1);
-  const title = view === "week"
+  const prev = view === "day" ? addDays(date, -1) : view === "week" ? addDays(date, -7) : addMonths(date, -1);
+  const next = view === "day" ? addDays(date, 1) : view === "week" ? addDays(date, 7) : addMonths(date, 1);
+  const title = view === "day" ? dayLabel(date, { weekday: "long", day: "numeric", month: "long" }) : view === "week"
     ? `${dayLabel(list[0], { day: "numeric", month: "short" })} – ${dayLabel(list[6], { day: "numeric", month: "short", year: "numeric" })}`
     : dayLabel(firstOfMonth(date), { month: "long", year: "numeric" });
   const thisMonth = date.slice(0, 7);
@@ -84,8 +85,8 @@ export async function Schedule({ supabase, role, userId, sp }: { supabase: DB; r
         </div>
         <div className="text-base font-semibold">{title}</div>
         <div className="ml-auto flex overflow-hidden rounded-lg border border-brand-line text-sm">
-          {(["week", "month"] as const).map((v) => (
-            <Link key={v} href={q({ view: v })} className={`px-3 py-1.5 ${view === v ? "bg-brand-green text-white" : "bg-white"}`}>{v === "week" ? "Week" : "Month"}</Link>
+          {(["day", "week", "month"] as const).map((v) => (
+            <Link key={v} href={q({ view: v })} className={`px-3 py-1.5 ${view === v ? "bg-brand-green text-white" : "bg-white"}`}>{v === "day" ? "Day" : v === "week" ? "Week" : "Month"}</Link>
           ))}
         </div>
       </div>
@@ -102,13 +103,20 @@ export async function Schedule({ supabase, role, userId, sp }: { supabase: DB; r
         </div>
       )}
 
-      {view === "week" ? (
+      {view === "day" ? (
+        <div className={`rounded-xl border p-2 ${date === today ? "border-brand-green" : "border-brand-line"} ${quiet(date) ? "bg-brand-gold-light/50" : "bg-brand-bg"}`}>
+          <div className="mb-2 px-1">{dayHead(date)}</div>
+          <DayTimeline date={date} items={byDay.get(date) ?? []} showWho={role === "office"} isToday={date === today}
+            addHref={role === "office" ? `/office/schedule/new?date=${date}` : undefined} />
+          {!(byDay.get(date) ?? []).length && <div className="mt-2 px-1 text-sm text-brand-mute">Nothing booked{role === "office" ? " – tap a time to add something" : ""}.</div>}
+        </div>
+      ) : view === "week" ? (
         <div className="grid gap-2 md:grid-cols-7">
           {list.map((d) => {
             const its = byDay.get(d) ?? [];
             return (
               <div key={d} className={`rounded-xl border p-2 ${d === today ? "border-brand-green" : "border-brand-line"} ${quiet(d) ? "bg-brand-gold-light/50" : "bg-brand-bg md:bg-white"}`}>
-                <div className="mb-2">{dayHead(d)}</div>
+                <Link href={q({ view: "day", date: d })} className="mb-2 block" title="Open this day">{dayHead(d)}</Link>
                 <div className="space-y-1.5">
                   {its.map((i) => card(i, d))}
                   {!its.length && <div className="text-xs text-brand-mute">Nothing booked</div>}
@@ -129,9 +137,9 @@ export async function Schedule({ supabase, role, userId, sp }: { supabase: DB; r
               const out = d.slice(0, 7) !== thisMonth;
               return (
                 <div key={d} className={`min-h-16 border-b border-r border-brand-line p-1 md:min-h-28 md:p-1.5 ${out ? "opacity-40" : ""} ${quiet(d) ? "bg-brand-gold-light/50" : ""}`}>
-                  <Link href={q({ view: "week", date: d })} className="block text-xs">{dayHead(d, true)}</Link>
+                  <Link href={q({ view: "day", date: d })} className="block text-xs">{dayHead(d, true)}</Link>
                   {/* phone: dots */}
-                  <Link href={q({ view: "week", date: d })} className="mt-1 flex flex-wrap gap-0.5 md:hidden">
+                  <Link href={q({ view: "day", date: d })} className="mt-1 flex flex-wrap gap-0.5 md:hidden">
                     {its.slice(0, 6).map((i) => <span key={`${i.id}-${d}`} className="h-2 w-2 rounded-full" style={{ background: i.colour }} />)}
                   </Link>
                   {/* larger screens: chips */}
@@ -141,7 +149,7 @@ export async function Schedule({ supabase, role, userId, sp }: { supabase: DB; r
                         {i.allDay ? "" : `${timeRange(i, d).split("–")[0].replace("From ", "")} `}{i.title}
                       </Link>
                     ))}
-                    {its.length > 3 && <Link href={q({ view: "week", date: d })} className="block text-[11px] text-brand-green">+{its.length - 3} more</Link>}
+                    {its.length > 3 && <Link href={q({ view: "day", date: d })} className="block text-[11px] text-brand-green">+{its.length - 3} more</Link>}
                   </div>
                 </div>
               );
