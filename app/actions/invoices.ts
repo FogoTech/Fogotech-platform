@@ -58,7 +58,7 @@ export async function createProforma(formData: FormData) {
   const get = (k: string) => String(formData.get(k) ?? "").trim();
   const quoteId = get("quote_id") || null;
   const jobId = get("job_id") || null;
-  const mode = get("mode") === "sections" ? "sections" : "deposit";
+  const mode = ["sections", "lines"].includes(get("mode")) ? get("mode") : "deposit";
   const back = `/office/invoices/proforma?${quoteId ? `quote=${quoteId}` : `job=${jobId}`}`;
 
   const { data: job } = jobId
@@ -88,17 +88,23 @@ export async function createProforma(formData: FormData) {
     rows.push({ kind: "item", description, quantity: 1, unit_price: amount });
     summary = `deposit of £${amount.toFixed(2)}`;
   } else {
-    if (!q) redirect(`${back}&error=${enc("There's no estimate to take sections from")}`);
-    const chosen = new Set(formData.getAll("section").map(String));
+    if (!q) redirect(`${back}&error=${enc("There's no estimate to take lines from")}`);
     const { data: lines } = await supabase.from("quote_lines").select("id, kind, description, quantity, unit_price, line_total, labour_rate_id, optional")
       .eq("quote_id", q!.id).order("sort_order");
-    const picked = sectionsOf(lines ?? []).filter((_, i) => chosen.has(String(i)));
-    if (!picked.length) redirect(`${back}&error=${enc("Tick at least one section")}`);
+    const all = sectionsOf(lines ?? []);
+    // Old form ticked whole sections; the new one ticks single lines
+    const chosenSections = new Set(formData.getAll("section").map(String));
+    const chosenLines = new Set(formData.getAll("line").map(String));
+    const picked = all.map((s, i) => ({ heading: s.heading, lines: mode === "sections" ? (chosenSections.has(String(i)) ? s.lines : []) : s.lines.filter((l) => chosenLines.has(l.id)) }))
+      .filter((s) => s.lines.some((l) => l.kind === "item"));
+    if (!picked.length) redirect(`${back}&error=${enc("Tick at least one line with a price")}`);
     for (const s of picked) {
       if (s.heading) rows.push({ kind: "heading", description: s.heading.description, quantity: 0, unit_price: 0 });
       for (const l of s.lines) rows.push({ kind: l.kind, description: l.description, quantity: l.kind === "item" ? Number(l.quantity) : 0, unit_price: l.kind === "item" ? Number(l.unit_price) : 0, labour_rate_id: l.labour_rate_id ?? null });
     }
-    summary = picked.map((s) => s.heading?.description ?? "general items").join(", ");
+    const whole = picked.every((s) => s.lines.length === all.find((a) => a.heading === s.heading)?.lines.length);
+    const n = picked.reduce((a, s) => a + s.lines.filter((l) => l.kind === "item").length, 0);
+    summary = whole ? picked.map((s) => s.heading?.description ?? "general items").join(", ") : `${n} line${n === 1 ? "" : "s"} from the estimate`;
   }
 
   const { data: c } = await supabase.from("customers").select("name, billing_address_line1, billing_address_line2, billing_town, billing_postcode").eq("id", customerId!).single();
@@ -108,7 +114,7 @@ export async function createProforma(formData: FormData) {
     kind: "proforma", customer_id: customerId, job_id: linkedJob, quote_id: q?.id ?? null, site_id: q?.site_id ?? job?.site_id ?? null,
     reference: q?.reference ?? job?.title ?? null, bill_to: q?.bill_to ?? (c ? billToFor(c) : null),
     issue_date: today, terms: "receipt", due_date: today, payment_template_id: tpl?.id ?? null,
-    show_section_subtotals: mode === "sections", status: "draft", created_by: profile.id,
+    show_section_subtotals: mode !== "deposit" && rows.some((r) => r.kind === "heading"), status: "draft", created_by: profile.id,
   }).select("id, invoice_number").single();
   if (error) redirect(`${back}&error=${enc(error.message)}`);
   const ins = await supabase.from("invoice_lines").insert(rows.map((r, i) => ({ ...r, invoice_id: pf!.id, sort_order: i })));

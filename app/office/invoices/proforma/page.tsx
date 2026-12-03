@@ -5,6 +5,7 @@ import { Notice, PageHeader } from "@/components/ui";
 import { SubmitButton } from "@/components/SubmitButton";
 import { createProforma } from "@/app/actions/invoices";
 import { sectionsOf } from "@/lib/estimates";
+import { ProformaLinePicker } from "@/components/ProformaLinePicker";
 import { money } from "@/lib/money";
 
 export default async function NewProforma({ searchParams }: { searchParams: Promise<{ quote?: string; job?: string; error?: string }> }) {
@@ -70,18 +71,13 @@ export default async function NewProforma({ searchParams }: { searchParams: Prom
 
       {q && sections.length > 0 && (
         <form action={createProforma} className="mt-6 space-y-3">
-          {hidden}<input type="hidden" name="mode" value="sections" />
-          <div className="font-semibold">Or put chosen sections of the estimate on it</div>
-          {sections.map((s, i) => (
-            <label key={i} className="card flex cursor-pointer items-start gap-3 hover:border-brand-green">
-              <input type="checkbox" name="section" value={i} className="mt-1 h-5 w-5 accent-brand-green" />
-              <div className="flex-1 text-sm">
-                <div className="flex justify-between gap-2 font-semibold"><span>{s.heading?.description || "General items"}</span><span>{money(s.total)}</span></div>
-                <div className="mt-1 text-xs text-brand-mute">{s.lines.filter((l) => l.kind === "item").map((l) => (l.description ?? "").split("\n")[0]).join(" · ")}</div>
-              </div>
-            </label>
-          ))}
-          <SubmitButton className="btn-outline" pendingText="Creating…">Create pro-forma with these sections</SubmitButton>
+          {hidden}<input type="hidden" name="mode" value="lines" />
+          <div className="font-semibold">Or pick lines from the estimate</div>
+          <p className="text-sm text-brand-mute">Tick a section to take all of it, or tick just the lines you want. You can still change quantities on the pro-forma afterwards.</p>
+          <ProformaLinePicker sections={sections.map((s) => ({
+            heading: s.heading?.description ?? null,
+            lines: s.lines.map((l) => ({ id: l.id, kind: l.kind, description: l.description, quantity: Number(l.quantity), unit_price: Number(l.unit_price), line_total: Number(l.line_total) })),
+          }))} />
         </form>
       )}
     </>
