@@ -216,6 +216,25 @@ export async function recordPayment(formData: FormData) {
   redirect(`/office/invoices/${id}?paid=1`);
 }
 
+/** One tap: the whole amount still due, paid today. */
+export async function markPaid(formData: FormData) {
+  const { supabase, profile } = await requireProfile(["office"]);
+  const id = String(formData.get("id"));
+  const back = String(formData.get("back") ?? "") === "list" ? "/office/invoices" : null;
+  const { data: inv } = await supabase.from("invoices").select("kind, status, total, amount_paid").eq("id", id).single();
+  const due = inv ? Math.round((Number(inv.total) - Number(inv.amount_paid)) * 100) / 100 : 0;
+  if (!inv || inv.status === "void" || due <= 0) redirect(back ?? `/office/invoices/${id}`);
+  const paidOn = todayLondon();
+  const method = String(formData.get("method") ?? "").trim() || "Bank transfer";
+  const { error } = await supabase.from("invoice_payments").insert({ invoice_id: id, amount: due, paid_on: paidOn, method, created_by: profile.id });
+  if (error) redirect(`/office/invoices/${id}?error=${enc(error.message)}`);
+  await supabase.from("invoice_events").insert({
+    invoice_id: id, kind: "payment", created_by: profile.id,
+    detail: `Marked as paid – £${due.toFixed(2)} (${paidOn}, ${method})`,
+  });
+  redirect(back ? `${back}?paid=1` : `/office/invoices/${id}?paid=1`);
+}
+
 export async function deletePayment(formData: FormData) {
   const { supabase, profile } = await requireProfile(["office"]);
   const id = String(formData.get("id"));

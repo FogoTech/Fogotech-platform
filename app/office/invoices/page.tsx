@@ -3,7 +3,7 @@ import { requireProfile } from "@/lib/auth";
 import { Notice, PageHeader } from "@/components/ui";
 import { SubmitButton } from "@/components/SubmitButton";
 import { CustomerPicker } from "@/components/CustomerPicker";
-import { createInvoice } from "@/app/actions/invoices";
+import { createInvoice, markPaid } from "@/app/actions/invoices";
 import { STATUS_STYLE, invoiceStatus, type InvoiceStatusView } from "@/lib/invoices";
 import { formatDate } from "@/lib/labels";
 import { money } from "@/lib/money";
@@ -22,7 +22,7 @@ type Row = {
   reference: string | null; customers: { name: string } | null; sites: { name: string } | null;
 };
 
-export default async function Invoices({ searchParams }: { searchParams: Promise<{ f?: string; q?: string; error?: string }> }) {
+export default async function Invoices({ searchParams }: { searchParams: Promise<{ f?: string; q?: string; error?: string; paid?: string }> }) {
   const sp = await searchParams;
   const { supabase } = await requireProfile(["office"]);
   const [{ data }, { data: customers }] = await Promise.all([
@@ -41,6 +41,7 @@ export default async function Invoices({ searchParams }: { searchParams: Promise
     <>
       <PageHeader title="Invoices" action={<Link href="/office/settings/payments" className="btn-outline">Payment details</Link>} />
       {sp.error && <Notice tone="error">{sp.error}</Notice>}
+      {sp.paid && <Notice tone="success">Marked as paid. Open the invoice to undo it.</Notice>}
 
       <div className="mb-6 grid gap-4 md:grid-cols-3">
         <div className="card"><div className="text-xs text-brand-mute">Outstanding</div><div className="text-2xl font-bold">{money(outstanding)}</div></div>
@@ -71,8 +72,8 @@ export default async function Invoices({ searchParams }: { searchParams: Promise
               const st = STATUS_STYLE[r.view];
               const dueAmt = Number(r.total) - Number(r.amount_paid);
               return (
-                <li key={r.id}>
-                  <Link href={`/office/invoices/${r.id}`} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 hover:bg-brand-bg">
+                <li key={r.id} className="flex items-center hover:bg-brand-bg">
+                  <Link href={`/office/invoices/${r.id}`} className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 px-4 py-3">
                     <div className="min-w-0 text-sm">
                       <div className="font-semibold"><span className="text-brand-mute">{r.invoice_number}</span> {r.customers?.name}</div>
                       <div className="mt-0.5 text-xs text-brand-mute">
@@ -87,6 +88,12 @@ export default async function Invoices({ searchParams }: { searchParams: Promise
                       <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${st.cls}`}>{st.label}</span>
                     </div>
                   </Link>
+                  {(r.view === "sent" || r.view === "overdue" || r.view === "part_paid") && dueAmt > 0 && (
+                    <form action={markPaid} className="pr-3">
+                      <input type="hidden" name="id" value={r.id} /><input type="hidden" name="back" value="list" />
+                      <SubmitButton className="whitespace-nowrap rounded-full border border-brand-green px-2.5 py-1 text-xs font-semibold text-brand-green hover:bg-brand-green hover:text-white" pendingText="…">✓ {r.kind === "proforma" ? "Received" : "Paid"}</SubmitButton>
+                    </form>
+                  )}
                 </li>
               );
             })}

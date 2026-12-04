@@ -5,7 +5,7 @@ import { Notice } from "@/components/ui";
 import { SubmitButton } from "@/components/SubmitButton";
 import { SitePicker } from "@/components/SitePicker";
 import { InvoiceLines, type Line } from "@/components/InvoiceLines";
-import { saveInvoice, sendReminder, recordPayment, deletePayment, voidInvoice, deleteDraftInvoice, deductDeposits } from "@/app/actions/invoices";
+import { saveInvoice, sendReminder, recordPayment, markPaid, deletePayment, voidInvoice, deleteDraftInvoice, deductDeposits } from "@/app/actions/invoices";
 import { availableDeposits } from "@/lib/deposits";
 import { STATUS_STYLE, TERMS, invoiceStatus, todayLondon } from "@/lib/invoices";
 import { formatDate, formatDateTime } from "@/lib/labels";
@@ -67,7 +67,16 @@ export default async function InvoicePage({ params, searchParams }: {
             {" · "}Total {money(inv.total)}{Number(inv.amount_paid) > 0 ? ` · Due ${money(due)}` : ""}
           </div>
         </div>
-        <span className={`rounded-full px-3 py-1 text-xs font-semibold ${st.cls}`}>{st.label}</span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className={`rounded-full px-3 py-1 text-xs font-semibold ${st.cls}`}>{st.label}</span>
+          {view !== "void" && due > 0 && Number(inv.total) > 0 && (
+            <form action={markPaid}>
+              <input type="hidden" name="id" value={id} />
+              <SubmitButton className="btn-primary px-3 py-1.5" pendingText="Saving…">✓ {isPf ? "Deposit received" : "Mark as paid"}{Number(inv.amount_paid) > 0 ? ` (${money(due)})` : ""}</SubmitButton>
+            </form>
+          )}
+          {view !== "void" && due > 0 && Number(inv.total) > 0 && <a href="#payments" className="text-xs text-brand-green underline">part payment / other date</a>}
+        </div>
       </div>
       {sp.error && <Notice tone="error">{sp.error}</Notice>}
       {sp.saved && <Notice tone="success">Saved.</Notice>}
@@ -75,7 +84,7 @@ export default async function InvoicePage({ params, searchParams }: {
       {sp.deducted && <Notice tone="success">Deposit taken off this invoice.</Notice>}
       {isPf && <Notice>A pro-forma is a request for payment up front. Record the deposit here when it arrives – it&apos;s taken off the final invoice automatically.</Notice>}
       {sp.reminded && <Notice tone="success">Reminder sent.</Notice>}
-      {sp.paid && <Notice tone="success">Payment recorded.</Notice>}
+      {sp.paid && <Notice tone="success">{due <= 0 ? `Marked as paid. If that was a mistake, remove the payment under "${isPf ? "Payments received" : "Payments & deposits"}".` : "Payment recorded."}</Notice>}
       {view === "void" && <Notice tone="error">This {docName} has been voided.</Notice>}
 
       <form action={saveInvoice} className="space-y-4">
@@ -164,7 +173,7 @@ export default async function InvoicePage({ params, searchParams }: {
       )}
 
       {view !== "void" && (
-        <div className="card mt-4">
+        <div id="payments" className="card mt-4 scroll-mt-20">
           <div className="font-semibold">{isPf ? "Payments received" : "Payments & deposits"}</div>
           <p className="mb-2 text-xs text-brand-mute">{isPf
             ? "Record the deposit when it arrives. It will be deducted on the final invoice as \"Deposit paid\" with the date."
