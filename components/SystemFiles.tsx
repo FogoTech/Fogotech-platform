@@ -62,8 +62,12 @@ export function SystemFiles({ systemId, files, canEdit }: { systemId: string; fi
       <div className="card">
         <div className="mb-2 flex items-center justify-between">
           <span className="font-semibold">Photos of the devices ({photos.length})</span>
-          {canEdit && <button type="button" disabled={!!busy} onClick={() => photoInput.current?.click()} className="btn-primary px-3 py-1.5 text-sm">+ Add photos</button>}
-          <input ref={photoInput} type="file" accept="image/*" multiple className="hidden" onChange={(e) => upload(e.target.files, "photo")} />
+          {canEdit && (
+            <label className={`btn-primary cursor-pointer px-3 py-1.5 text-sm ${busy ? "pointer-events-none opacity-60" : ""}`}>
+              + Add photos
+              <input ref={photoInput} type="file" accept="image/*" multiple className="sr-only" disabled={!!busy} onChange={(e) => upload(e.target.files, "photo")} />
+            </label>
+          )}
         </div>
         {photos.length ? (
           <div className="grid grid-cols-3 gap-2 md:grid-cols-5">
@@ -82,8 +86,12 @@ export function SystemFiles({ systemId, files, canEdit }: { systemId: string; fi
       <div className="card">
         <div className="mb-2 flex items-center justify-between">
           <span className="font-semibold">Manuals &amp; documents ({manuals.length})</span>
-          {canEdit && <button type="button" disabled={!!busy} onClick={() => manualInput.current?.click()} className="btn-primary px-3 py-1.5 text-sm">+ Add manual</button>}
-          <input ref={manualInput} type="file" accept="application/pdf,image/*" multiple className="hidden" onChange={(e) => upload(e.target.files, "manual")} />
+          {canEdit && (
+            <label className={`btn-primary cursor-pointer px-3 py-1.5 text-sm ${busy ? "pointer-events-none opacity-60" : ""}`}>
+              + Add manual
+              <input ref={manualInput} type="file" accept="application/pdf,image/*" multiple className="sr-only" disabled={!!busy} onChange={(e) => upload(e.target.files, "manual")} />
+            </label>
+          )}
         </div>
         {manuals.length ? (
           <ul className="divide-y divide-brand-line rounded-lg border border-brand-line">

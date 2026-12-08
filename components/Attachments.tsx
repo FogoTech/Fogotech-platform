@@ -74,8 +74,10 @@ export function Attachments({ invoiceId, quoteId, items, jobFiles, docWord }: { 
         </div>
         <div className="flex flex-wrap gap-2">
           {jobFiles.length > 0 && <button type="button" onClick={() => setShowJob((v) => !v)} className="btn-outline px-3 py-1.5 text-sm">From the job</button>}
-          <button type="button" disabled={!!busy} onClick={() => input.current?.click()} className="btn-primary px-3 py-1.5 text-sm">+ Add attachment</button>
-          <input ref={input} type="file" multiple accept="application/pdf,image/*" className="hidden" onChange={(e) => upload(e.target.files)} />
+          <label className={`btn-primary cursor-pointer px-3 py-1.5 text-sm ${busy ? "pointer-events-none opacity-60" : ""}`}>
+            + Add attachment
+            <input ref={input} type="file" multiple accept="application/pdf,image/*" className="sr-only" disabled={!!busy} onChange={(e) => upload(e.target.files)} />
+          </label>
         </div>
       </div>
 
