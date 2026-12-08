@@ -24,7 +24,10 @@ async function addSite(formData: FormData) {
 export default async function Sites({ searchParams }: { searchParams: Promise<{ error?: string; added?: string }> }) {
   const sp = await searchParams;
   const { supabase } = await requireProfile(["customer"]);
-  const { data: sites } = await supabase.from("sites").select("*").order("name");
+  const [{ data: sites }, { data: limited }] = await Promise.all([
+    supabase.from("sites").select("*").order("name"),
+    supabase.rpc("customer_is_site_limited"),
+  ]);
 
   return (
     <>
@@ -40,6 +43,7 @@ export default async function Sites({ searchParams }: { searchParams: Promise<{ 
           </div>
         ))}
       </div>
+      {!limited && <>
       <h2 className="mb-3 mt-8 text-lg font-semibold">Add a site</h2>
       <form action={addSite} className="card grid max-w-2xl gap-4 md:grid-cols-2">
         <div className="md:col-span-2"><label className="label">Site name</label><input className="input" name="name" required placeholder="e.g. Head office" /></div>
@@ -51,6 +55,7 @@ export default async function Sites({ searchParams }: { searchParams: Promise<{ 
         <div className="md:col-span-2"><label className="label">Access notes</label><input className="input" name="access_notes" placeholder="Parking, key holder, opening hours…" /></div>
         <div><SubmitButton className="btn-primary">Add site</SubmitButton></div>
       </form>
+      </>}
     </>
   );
 }

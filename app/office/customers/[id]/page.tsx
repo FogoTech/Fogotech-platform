@@ -94,6 +94,24 @@ async function deleteLevel(formData: FormData) {
   redirect(`/office/customers/${customerId}#levels`);
 }
 
+async function setAccountSites(formData: FormData) {
+  "use server";
+  const { supabase } = await requireProfile(["office"]);
+  const customerId = String(formData.get("customer_id"));
+  const profileId = String(formData.get("profile_id"));
+  const { data: acct } = await supabase.from("profiles").select("id").eq("id", profileId).eq("customer_id", customerId).maybeSingle();
+  if (!acct) redirect(`/office/customers/${customerId}?error=${encodeURIComponent("Account not found")}#levels`);
+  const { data: own } = await supabase.from("sites").select("id").eq("customer_id", customerId);
+  const ownIds = new Set((own ?? []).map((s) => s.id));
+  const chosen = formData.getAll("site_id").map(String).filter((s) => ownIds.has(s));
+  await supabase.from("profile_sites").delete().eq("profile_id", profileId);
+  if (chosen.length) {
+    const { error } = await supabase.from("profile_sites").insert(chosen.map((site_id) => ({ profile_id: profileId, site_id })));
+    if (error) redirect(`/office/customers/${customerId}?error=${encodeURIComponent(error.message)}#levels`);
+  }
+  redirect(`/office/customers/${customerId}?saved=sites#levels`);
+}
+
 async function setAccountLevel(formData: FormData) {
   "use server";
   const { supabase } = await requireProfile(["office"]);
@@ -192,6 +210,10 @@ export default async function CustomerDetail({ params, searchParams }: {
     supabase.from("profiles").select("id, full_name, email, access_level_id").eq("customer_id", id).order("full_name"),
   ]);
   const levels = (levelData ?? []) as Level[];
+  const accountIds = (accountData ?? []).map((a) => a.id);
+  const { data: limitRows } = accountIds.length ? await supabase.from("profile_sites").select("profile_id, site_id").in("profile_id", accountIds) : { data: [] };
+  const limits = new Map<string, string[]>();
+  for (const l of limitRows ?? []) limits.set(l.profile_id, [...(limits.get(l.profile_id) ?? []), l.site_id]);
   const tradifyId = (c as { tradify_customer_id?: string | null }).tradify_customer_id;
   const [{ data: oldQuotes }, { data: oldInvoices }] = tradifyId
     ? await Promise.all([
@@ -278,6 +300,7 @@ export default async function CustomerDetail({ params, searchParams }: {
 
       <h2 id="levels" className="mb-3 mt-8 text-lg font-semibold">Access levels &amp; portal accounts</h2>
       {sp.saved === "level" && <Notice tone="success">Access level updated.</Notice>}
+      {sp.saved === "sites" && <Notice tone="success">Sites updated.</Notice>}
       <div className="grid gap-4 md:grid-cols-2">
         <div className="card text-sm">
           <div className="mb-2 font-semibold">Levels (1 = highest)</div>
@@ -306,18 +329,41 @@ export default async function CustomerDetail({ params, searchParams }: {
         </div>
         <div className="card text-sm">
           <div className="mb-2 font-semibold">Portal accounts</div>
-          {accounts.length ? accounts.map((a) => (
-            <form key={a.id} action={setAccountLevel} className="mb-2 flex items-center gap-2">
-              <input type="hidden" name="customer_id" value={id} /><input type="hidden" name="profile_id" value={a.id} />
-              <span className="min-w-0 flex-1 truncate">{a.full_name || a.email}</span>
-              <select className="input w-36" name="access_level_id" defaultValue={a.access_level_id ?? ""}>
-                <option value="">No level</option>
-                {levels.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
-              </select>
-              <SubmitButton className="btn-outline px-3" pendingText="…">Save</SubmitButton>
-            </form>
-          )) : <div className="text-brand-mute">No portal accounts yet. Link people under Users &amp; portal accounts.</div>}
-          <p className="mt-2 text-xs text-brand-mute">People with no level only see logins shared with everyone or assigned to them.</p>
+          {accounts.length ? accounts.map((a) => {
+            const mine = limits.get(a.id) ?? [];
+            return (
+              <div key={a.id} className="mb-3 border-b border-brand-line pb-3 last:border-0">
+                <form action={setAccountLevel} className="flex items-center gap-2">
+                  <input type="hidden" name="customer_id" value={id} /><input type="hidden" name="profile_id" value={a.id} />
+                  <span className="min-w-0 flex-1 truncate">{a.full_name || a.email}</span>
+                  <select className="input w-36" name="access_level_id" defaultValue={a.access_level_id ?? ""}>
+                    <option value="">No level</option>
+                    {levels.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+                  </select>
+                  <SubmitButton className="btn-outline px-3" pendingText="…">Save</SubmitButton>
+                </form>
+                <details className="mt-1">
+                  <summary className="cursor-pointer text-xs text-brand-green">
+                    Sites: {mine.length ? `${mine.length} of ${(sites ?? []).length} – ${(sites ?? []).filter((s) => mine.includes(s.id)).map((s) => s.name).slice(0, 2).join(", ")}${mine.length > 2 ? "…" : ""}` : "all sites"}
+                  </summary>
+                  <form action={setAccountSites} className="mt-2 space-y-1">
+                    <input type="hidden" name="customer_id" value={id} /><input type="hidden" name="profile_id" value={a.id} />
+                    <p className="text-xs text-brand-mute">Tick the sites this person can see. Leave all unticked for <strong>all sites</strong> (e.g. HQ).</p>
+                    <div className="max-h-56 space-y-1 overflow-y-auto rounded-lg border border-brand-line p-2">
+                      {(sites ?? []).map((s) => (
+                        <label key={s.id} className="flex items-center gap-2">
+                          <input type="checkbox" name="site_id" value={s.id} defaultChecked={mine.includes(s.id)} className="h-4 w-4 accent-brand-green" />
+                          <span className="truncate">{s.name}</span>
+                        </label>
+                      ))}
+                    </div>
+                    <SubmitButton className="btn-outline px-3 py-1.5" pendingText="Saving…">Save sites</SubmitButton>
+                  </form>
+                </details>
+              </div>
+            );
+          }          ) : <div className="text-brand-mute">No portal accounts yet. Link people under Users &amp; portal accounts.</div>}
+          <p className="mt-2 text-xs text-brand-mute">People with no level only see logins shared with everyone or assigned to them. People limited to some sites only see those sites&apos; jobs, logins, estimates and invoices – not ones with no site.</p>
         </div>
       </div>
 

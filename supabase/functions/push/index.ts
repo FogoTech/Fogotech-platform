@@ -139,7 +139,7 @@ Deno.serve(async (req) => {
     }
 
     if (type === "job_booked" || type === "job_completed") {
-      const { data: j } = await db.from("jobs").select("id, job_number, title, status, customer_id, scheduled_start, sites(name)").eq("id", id).maybeSingle();
+      const { data: j } = await db.from("jobs").select("id, job_number, title, status, customer_id, site_id, scheduled_start, sites(name)").eq("id", id).maybeSingle();
       if (!j) return Response.json({ skipped: true });
       const booked = type === "job_booked";
       let start = j.scheduled_start as string | null;
@@ -152,7 +152,14 @@ Deno.serve(async (req) => {
       if (!(await claim(booked ? `job_booked:${id}:${start}` : `job_completed:${id}`))) return Response.json({ skipped: true });
       const pref = booked ? "job_booked" : "job_completed";
       const { data: people } = await db.from("profiles").select("id, notify_prefs").eq("role", "customer").eq("customer_id", j.customer_id).eq("active", true);
-      const to = (people ?? []).filter((p) => (p.notify_prefs ?? {})[pref] !== false).map((p) => p.id as string);
+      // accounts limited to some sites only hear about those sites
+      const ids = (people ?? []).map((p) => p.id as string);
+      const { data: limits } = ids.length ? await db.from("profile_sites").select("profile_id, site_id").in("profile_id", ids) : { data: [] };
+      const limited = new Map<string, Set<string>>();
+      for (const l of limits ?? []) { if (!limited.has(l.profile_id)) limited.set(l.profile_id, new Set()); limited.get(l.profile_id)!.add(l.site_id); }
+      const to = (people ?? []).filter((p) => (p.notify_prefs ?? {})[pref] !== false)
+        .filter((p) => !limited.has(p.id) || (!!j.site_id && limited.get(p.id)!.has(j.site_id)))
+        .map((p) => p.id as string);
       // deno-lint-ignore no-explicit-any
       const site = (j as any).sites?.name;
       return Response.json(await deliver(to, booked ? {
