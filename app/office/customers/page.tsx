@@ -4,6 +4,7 @@ import { requireProfile } from "@/lib/auth";
 import { Notice, PageHeader } from "@/components/ui";
 import { SubmitButton } from "@/components/SubmitButton";
 import { AddressFinder } from "@/components/AddressFinder";
+import { CustomerListSearch } from "@/components/CustomerListSearch";
 
 async function addCustomer(formData: FormData) {
   "use server";
@@ -21,30 +22,17 @@ async function addCustomer(formData: FormData) {
 export default async function Customers({ searchParams }: { searchParams: Promise<{ error?: string; q?: string }> }) {
   const sp = await searchParams;
   const { supabase } = await requireProfile(["office"]);
-  let query = supabase.from("customers").select("id, name, email, phone, sites(count), jobs(count)").order("name");
-  if (sp.q) query = query.ilike("name", `%${sp.q}%`);
-  const { data: customers } = await query;
+  const { data } = await supabase.from("customers").select("id, name, email, phone, sites(count), jobs(count)").order("name");
+  const customers = (data ?? []).map((c) => ({
+    id: c.id, name: c.name, email: c.email, phone: c.phone,
+    sites: (c.sites as unknown as { count: number }[])[0]?.count ?? 0, jobs: (c.jobs as unknown as { count: number }[])[0]?.count ?? 0,
+  }));
 
   return (
     <>
       <PageHeader title="Customers" />
       {sp.error && <Notice tone="error">{sp.error}</Notice>}
-      <form className="mb-4"><input className="input max-w-sm" name="q" defaultValue={sp.q} placeholder="Search customers…" /></form>
-      <div className="overflow-hidden rounded-xl border border-brand-line bg-white shadow-sm">
-        <ul className="divide-y divide-brand-line">
-          {(customers ?? []).map((c) => (
-            <li key={c.id}>
-              <Link href={`/office/customers/${c.id}`} className="flex flex-wrap justify-between gap-2 px-4 py-3 text-sm hover:bg-brand-bg">
-                <span className="font-semibold">{c.name}</span>
-                <span className="text-stone-500">
-                  {(c.sites as unknown as { count: number }[])[0]?.count ?? 0} sites · {(c.jobs as unknown as { count: number }[])[0]?.count ?? 0} jobs
-                </span>
-              </Link>
-            </li>
-          ))}
-          {!customers?.length && <li className="px-4 py-3 text-sm text-stone-500">No customers yet.</li>}
-        </ul>
-      </div>
+      {customers.length ? <CustomerListSearch customers={customers} initial={sp.q ?? ""} /> : <div className="card text-sm text-stone-500">No customers yet.</div>}
 
       <h2 className="mb-3 mt-8 text-lg font-semibold">Add customer</h2>
       <form action={addCustomer} className="card grid max-w-2xl gap-4 md:grid-cols-2">
