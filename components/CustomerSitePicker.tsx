@@ -8,7 +8,9 @@ type Site = { id: string; name: string; postcode: string | null };
 type Cust = { id: string; name: string; sites: Site[] };
 
 /** Customer (type to search) then that customer's site, each with "+ New". */
-export function CustomerSitePicker({ customers, defaultCustomer = "", defaultSite = "" }: { customers: Cust[]; defaultCustomer?: string; defaultSite?: string }) {
+export function CustomerSitePicker({ customers, defaultCustomer = "", defaultSite = "", onCustomer }: {
+  customers: Cust[]; defaultCustomer?: string; defaultSite?: string; onCustomer?: (id: string) => void;
+}) {
   const [customer, setCustomer] = useState(defaultCustomer);
   const [added, setAdded] = useState<Record<string, Site[]>>({}); // sites made with a new customer
   const sites = [...(customers.find((c) => c.id === customer)?.sites ?? []), ...(added[customer] ?? [])];
@@ -21,6 +23,7 @@ export function CustomerSitePicker({ customers, defaultCustomer = "", defaultSit
         <CustomerPicker customers={customers.map((c) => ({ id: c.id, name: c.name }))} defaultValue={defaultCustomer} onChange={(id, newSite) => {
           if (newSite) setAdded((a) => ({ ...a, [id]: [newSite] }));
           setCustomer(id);
+          onCustomer?.(id);
         }} />
       </div>
       <div>

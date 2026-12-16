@@ -5,6 +5,7 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { Notice, PageHeader } from "@/components/ui";
 import { formatDateTime } from "@/lib/labels";
 import { EnquiryNeeds } from "@/components/EnquiryNeeds";
+import { EnquiryContact } from "@/components/EnquiryContact";
 
 const STATUSES = [
   { value: "new", label: "New", cls: "bg-blue-100 text-blue-800" },
@@ -92,10 +93,20 @@ async function addEnquiry(formData: FormData) {
   "use server";
   const { supabase, profile } = await requireProfile(["office"]);
   const get = (k: string) => String(formData.get(k) ?? "").trim() || null;
+  // Existing customer (and site) chosen?
+  const customerId = get("customer_id");
+  let siteId = customerId ? get("site_id") : null;
+  let postcode = get("postcode");
+  if (siteId) {
+    const { data: s } = await supabase.from("sites").select("id, postcode").eq("id", siteId).eq("customer_id", customerId!).maybeSingle();
+    siteId = s?.id ?? null;
+    if (!postcode && s?.postcode) postcode = s.postcode;
+  }
   const { data, error } = await supabase.from("enquiries").insert({
+    customer_id: customerId, site_id: siteId,
     name: get("name"), phone: get("phone"), email: get("email"),
     service: formData.getAll("service").map(String).filter(Boolean).join(", ") || null,
-    work_type: get("work_type"), postcode: get("postcode")?.toUpperCase() ?? null,
+    work_type: get("work_type"), postcode: postcode?.toUpperCase() ?? null,
     message: get("message") ?? "(no details)", source: get("source") ?? "phone",
     created_by: profile.id,
     ...readFollowUp(formData),
@@ -169,8 +180,8 @@ async function bookSiteVisit(formData: FormData) {
     if (error) redirect(`/office/enquiries?error=${encodeURIComponent(error.message)}`);
     customerId = c!.id;
   }
-  let siteId: string | null = null;
-  if (e.postcode) {
+  let siteId: string | null = e.site_id ?? null;
+  if (!siteId && e.postcode) {
     const { data: existing } = await supabase.from("sites").select("id").eq("customer_id", customerId).eq("postcode", e.postcode).maybeSingle();
     siteId = existing?.id ?? null;
     if (!siteId) {
@@ -261,6 +272,13 @@ export default async function Enquiries({ searchParams }: {
   const { supabase, profile } = await requireProfile(["office"]);
   const { data: staffData } = await supabase.from("profiles").select("id, full_name, email").eq("role", "office").eq("active", true).order("full_name");
   const staff = staffData ?? [];
+  const { data: custData } = add
+    ? await supabase.from("customers").select("id, name, email, phone, sites(id, name, postcode)").order("name")
+    : { data: [] };
+  const customers = (custData ?? []).map((c) => ({
+    id: c.id as string, name: c.name as string, email: (c.email ?? null) as string | null, phone: (c.phone ?? null) as string | null,
+    sites: ((c.sites ?? []) as { id: string; name: string; postcode: string | null }[]),
+  }));
   const staffName = (id: string | null) => { const p = staff.find((x) => x.id === id); return p ? (p.full_name || p.email) : null; };
   let q = supabase.from("enquiries").select("*").order("created_at", { ascending: false }).limit(300);
   q = tab === "open" ? q.in("status", ["new", "contacted"]) : q.in("status", ["converted", "closed"]);
@@ -295,15 +313,13 @@ export default async function Enquiries({ searchParams }: {
       {add && (
         <form action={addEnquiry} className="card mb-6 grid gap-3 md:grid-cols-2">
           <h2 className="text-lg font-semibold md:col-span-2">Add an enquiry</h2>
-          <div><label className="label">Name</label><input className="input" name="name" required autoFocus /></div>
+          <EnquiryContact customers={customers} />
           <div>
             <label className="label">How did they get in touch?</label>
             <select className="input" name="source" defaultValue="phone">{SOURCES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}</select>
           </div>
-          <div><label className="label">Phone</label><input className="input" name="phone" type="tel" /></div>
-          <div><label className="label">Email</label><input className="input" name="email" type="email" /></div>
           <div className="space-y-3 md:col-span-2"><EnquiryNeeds /></div>
-          <div><label className="label">Postcode</label><input className="input" name="postcode" /></div>
+          <div><label className="label">Postcode</label><input className="input" name="postcode" placeholder="Taken from the site if left blank" /></div>
           <div className="md:col-span-2"><label className="label">Details</label><textarea className="input min-h-24" name="message" placeholder="What they asked for" /></div>
           <FollowUpFields idPrefix="new" staff={staff} />
           <div className="md:col-span-2"><label className="label">First note (optional)</label><input className="input" name="note" placeholder="e.g. Spoke to them, wants cameras on the front and back" /></div>
