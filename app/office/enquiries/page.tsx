@@ -51,6 +51,7 @@ type Enquiry = {
 type Activity = { id: string; enquiry_id: string; body: string; created_at: string; author: { full_name: string | null } | null };
 
 const CLOSED_REASONS = [
+  { value: "done", label: "Done – dealt with" },
   { value: "too_expensive", label: "Too expensive" },
   { value: "went_elsewhere", label: "Went elsewhere" },
   { value: "no_response", label: "No response" },
@@ -117,6 +118,34 @@ async function addEnquiry(formData: FormData) {
     redirect(`/office/enquiries?add=1&error=${encodeURIComponent(msg)}`);
   }
   redirect("/office/enquiries?added=1");
+}
+
+async function markEnquiryDone(formData: FormData) {
+  "use server";
+  const { supabase, profile } = await requireProfile(["office"]);
+  const id = String(formData.get("id"));
+  const { error } = await supabase.from("enquiries").update({ status: "closed", closed_reason: "done" }).eq("id", id);
+  if (error) redirect(`/office/enquiries?error=${encodeURIComponent(error.message)}`);
+  await addActivity(supabase, id, profile.id, "Moved to Done");
+  redirect(`/office/enquiries?tab=${formData.get("tab") ?? "open"}&moved=1`);
+}
+
+async function reopenEnquiry(formData: FormData) {
+  "use server";
+  const { supabase, profile } = await requireProfile(["office"]);
+  const id = String(formData.get("id"));
+  const { error } = await supabase.from("enquiries").update({ status: "contacted", closed_reason: null }).eq("id", id);
+  if (error) redirect(`/office/enquiries?tab=done&error=${encodeURIComponent(error.message)}`);
+  await addActivity(supabase, id, profile.id, "Reopened");
+  redirect(`/office/enquiries?tab=open&reopened=1#e-${id}`);
+}
+
+async function deleteEnquiry(formData: FormData) {
+  "use server";
+  const { supabase } = await requireProfile(["office"]);
+  const { error } = await supabase.from("enquiries").delete().eq("id", String(formData.get("id")));
+  if (error) redirect(`/office/enquiries?tab=${formData.get("tab") ?? "open"}&error=${encodeURIComponent(error.message)}`);
+  redirect(`/office/enquiries?tab=${formData.get("tab") ?? "open"}&deleted=1`);
 }
 
 async function updateEnquiry(formData: FormData) {
@@ -266,9 +295,9 @@ function FollowUpFields({ e, idPrefix, staff }: { e?: Enquiry; idPrefix: string;
 }
 
 export default async function Enquiries({ searchParams }: {
-  searchParams: Promise<{ tab?: string; error?: string; add?: string; added?: string; saved?: string; p?: string; who?: string; due?: string }>;
+  searchParams: Promise<{ tab?: string; error?: string; add?: string; added?: string; saved?: string; p?: string; who?: string; due?: string; moved?: string; reopened?: string; deleted?: string }>;
 }) {
-  const { tab = "open", error, add, added, saved, p, who, due } = await searchParams;
+  const { tab = "open", error, add, added, saved, p, who, due, moved, reopened, deleted } = await searchParams;
   const { supabase, profile } = await requireProfile(["office"]);
   const { data: staffData } = await supabase.from("profiles").select("id, full_name, email").eq("role", "office").eq("active", true).order("full_name");
   const staff = staffData ?? [];
@@ -309,6 +338,9 @@ export default async function Enquiries({ searchParams }: {
       {error && <Notice tone="error">{error}</Notice>}
       {added && <Notice tone="success">Enquiry added.</Notice>}
       {saved && <Notice tone="success">Saved.</Notice>}
+      {moved && <Notice tone="success">Moved to Done. You&apos;ll find it under the Done tab, where you can reopen it.</Notice>}
+      {reopened && <Notice tone="success">Enquiry reopened.</Notice>}
+      {deleted && <Notice tone="success">Enquiry deleted.</Notice>}
 
       {add && (
         <form action={addEnquiry} className="card mb-6 grid gap-3 md:grid-cols-2">
@@ -458,6 +490,27 @@ export default async function Enquiries({ searchParams }: {
                 </form>
               </details>
 
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                {["new", "contacted"].includes(e.status) ? (
+                  <form action={markEnquiryDone}>
+                    <input type="hidden" name="id" value={e.id} /><input type="hidden" name="tab" value={tab} />
+                    <SubmitButton className="btn-primary" pendingText="Moving…">✓ Move to Done</SubmitButton>
+                  </form>
+                ) : (
+                  <form action={reopenEnquiry}>
+                    <input type="hidden" name="id" value={e.id} />
+                    <SubmitButton className="btn-outline" pendingText="Reopening…">↩ Reopen</SubmitButton>
+                  </form>
+                )}
+                <details className="ml-auto">
+                  <summary className="cursor-pointer list-none text-sm text-red-700 underline">Delete</summary>
+                  <form action={deleteEnquiry} className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-2">
+                    <input type="hidden" name="id" value={e.id} /><input type="hidden" name="tab" value={tab} />
+                    <label className="text-sm"><input type="checkbox" required className="mr-1" />Delete this enquiry and its history for good</label>
+                    <SubmitButton className="text-sm font-semibold text-red-700 underline" pendingText="Deleting…">Delete</SubmitButton>
+                  </form>
+                </details>
+              </div>
               {e.status !== "closed" && (
                 <div className="mt-3 flex flex-wrap gap-2">
                   {!e.job_id && (
