@@ -80,11 +80,12 @@ Deno.serve(async (req) => {
     if (!/^[0-9a-f-]{36}$/i.test(id)) return Response.json({ skipped: true });
 
     if (type === "enquiry") {
-      const { data: e } = await db.from("enquiries").select("id, name, service, work_type, postcode, source, created_at").eq("id", id).maybeSingle();
-      if (!e || e.source !== "website" || !recent(e.created_at) || !(await claim(`enquiry:${id}`))) return Response.json({ skipped: true });
-      return Response.json(await deliver(await officeUsers("enquiries"), {
-        title: `New enquiry – ${e.name ?? "website"}`,
-        body: [e.work_type, e.service, e.postcode].filter(Boolean).join(" · ") || "From the website",
+      const { data: e } = await db.from("enquiries").select("id, name, service, work_type, postcode, source, email_route, created_by, created_at").eq("id", id).maybeSingle();
+      const byEmail = e?.source === "email" && !!e?.email_route;
+      if (!e || (e.source !== "website" && !byEmail) || !recent(e.created_at) || !(await claim(`enquiry:${id}`))) return Response.json({ skipped: true });
+      return Response.json(await deliver((await officeUsers("enquiries")).filter((u) => u !== e.created_by), {
+        title: `New enquiry – ${e.name ?? (byEmail ? "email" : "website")}`,
+        body: [byEmail ? (e.email_route === "forwarded" ? "Forwarded email" : "By email") : null, e.work_type, e.service, e.postcode].filter(Boolean).join(" · ") || "From the website",
         url: `/office/enquiries/${id}`, tag: `enquiry-${id}`,
       }));
     }

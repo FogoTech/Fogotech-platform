@@ -68,7 +68,8 @@ Deno.serve(async (req) => {
 
     const link = `${SITE_URL}/office/enquiries#e-${e.id}`;
 
-    if (type === "new" && !e.notified_at && e.source === "website") {
+    const fromEmail = e.source === "email" && e.email_route === "direct";
+    if (type === "new" && !e.notified_at && (e.source === "website" || fromEmail)) {
       // Claim the notification first so it can't be sent twice
       const { data: claimed } = await db.from("enquiries").update({ notified_at: new Date().toISOString() })
         .eq("id", e.id).is("notified_at", null).select("id");
@@ -76,8 +77,9 @@ Deno.serve(async (req) => {
 
       const to = await officeEmails(e.assigned_to);
       try {
-      await send(to, `New website enquiry: ${e.name}${e.service ? ` (${e.service})` : ""}`,
-        wrap(`<h2 style="margin-top:0">New website enquiry</h2>${enquiryTable(e)}
+      const kind = fromEmail ? "email" : "website";
+      await send(to, `New ${kind} enquiry: ${e.name}${e.service ? ` (${e.service})` : ""}`,
+        wrap(`<h2 style="margin-top:0">New ${kind} enquiry</h2>${enquiryTable(e)}
           <p><a href="${link}" style="background:#18803a;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none">Open in the portal</a></p>`),
         e.email ?? undefined);
       } catch (err) {
@@ -90,7 +92,7 @@ Deno.serve(async (req) => {
       if (settings?.autoreply_enabled && e.email) {
         const msg = settings.autoreply_message?.trim() ||
           "Thanks for getting in touch with FogoTech. We've received your enquiry and one of the team will be in touch shortly.";
-        await send([e.email], "Thanks for your enquiry \u2013 FogoTech",
+        await send([e.email], "Thanks for your enquiry – FogoTech",
           wrap(`<p>Hi ${esc(String(e.name).split(" ")[0])},</p><p style="white-space:pre-wrap">${esc(msg)}</p>${signature(settings)}`),
           settings.email ?? undefined);
       }
@@ -112,6 +114,7 @@ Deno.serve(async (req) => {
     return Response.json({ skipped: true });
   } catch (err) {
     console.error(err);
-    return new Response(String(err), { status: 500 });
+    return new Response(err instanceof Error ? err.message : String(err), { status: 500 });
   }
 });
+
